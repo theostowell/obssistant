@@ -66,19 +66,43 @@
 }
 
 .obssistant-empty {
+  align-items: center;
   color: var(--text-muted);
   display: flex;
   flex: 1;
   flex-direction: column;
   justify-content: center;
   line-height: 1.45;
+  margin: 0 auto;
+  max-width: 280px;
   padding: 24px 4px;
+  text-align: center;
+  width: 100%;
+}
+
+.obssistant-empty-icon {
+  box-shadow: 0 8px 22px rgba(84, 41, 204, 0.22);
+  display: flex;
+  height: 44px;
+  margin-bottom: 14px;
+  width: 44px;
+}
+
+.obssistant-empty-icon svg {
+  display: block;
+  height: 100%;
+  width: 100%;
 }
 
 .obssistant-empty-title {
   color: var(--text-normal);
+  font-size: var(--font-ui-medium);
   font-weight: var(--font-semibold);
   margin-bottom: 4px;
+}
+
+.obssistant-empty-copy {
+  max-width: 220px;
 }
 
 .obssistant-message {
@@ -147,6 +171,10 @@
   margin-top: 10px;
 }
 
+.obssistant-composer-footer {
+  justify-content: flex-end;
+}
+
 .obssistant-status {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -154,24 +182,30 @@
 }
 
 .obssistant-composer {
-  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   gap: 8px;
-  padding-top: 10px;
+  padding: 10px;
 }
 
 .obssistant-input {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   min-height: 92px;
   resize: vertical;
   width: 100%;
 }
 
-.obssistant-hint {
-  color: var(--text-faint);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.35;
+.obssistant-input:focus,
+.obssistant-input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: none;
 }
 
 .obssistant-send {

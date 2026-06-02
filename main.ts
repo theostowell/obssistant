@@ -7,6 +7,7 @@ import {
   MarkdownRenderer,
   MarkdownView,
   Notice,
+  Platform,
   Plugin,
   PluginSettingTab,
   RequestUrlParam,
@@ -15,12 +16,49 @@ import {
   WorkspaceLeaf,
   requestUrl
 } from "obsidian";
-import { spawn, ChildProcessWithoutNullStreams } from "child_process";
-import { promises as fs } from "fs";
-import * as path from "path";
-import * as os from "os";
 
 const VIEW_TYPE_OBSSISTANT = "obssistant-agent-view";
+const OBSSISTANT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><defs><radialGradient id="obssistant-icon-cone" cx="36%" cy="30%" r="92%"><stop offset="0%" stop-color="#b89bff"/><stop offset="40%" stop-color="#8758ff"/><stop offset="78%" stop-color="#6c3dff"/><stop offset="100%" stop-color="#5429cc"/></radialGradient><linearGradient id="obssistant-icon-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#obssistant-icon-cone)"/><rect width="100" height="100" rx="22" fill="url(#obssistant-icon-sheen)"/></svg>`;
+
+type ChildProcessWithoutNullStreams = import("child_process").ChildProcessWithoutNullStreams;
+type NodePath = typeof import("path");
+type NodeFsPromises = typeof import("fs").promises;
+type NodeSpawn = typeof import("child_process").spawn;
+
+interface NodeRuntime {
+  fs: NodeFsPromises;
+  os: typeof import("os");
+  path: NodePath;
+  spawn: NodeSpawn;
+  env: Record<string, string | undefined>;
+}
+
+function isAcpAvailable(): boolean {
+  return Platform.isDesktop && typeof getNodeRequire() === "function";
+}
+
+function getNodeRuntime(): NodeRuntime {
+  const nodeRequire = getNodeRequire();
+
+  if (!Platform.isDesktop || !nodeRequire) {
+    throw new Error("Local ACP agents require Obsidian desktop.");
+  }
+
+  return {
+    fs: nodeRequire("fs").promises,
+    os: nodeRequire("os"),
+    path: nodeRequire("path"),
+    spawn: nodeRequire("child_process").spawn,
+    env: nodeRequire("process").env ?? {}
+  };
+}
+
+function getNodeRequire(): ((id: string) => any) | undefined {
+  const commonJsRequire = typeof require === "function" ? require : undefined;
+  const globalRequire = (globalThis as { require?: (id: string) => any }).require;
+  const windowRequire = (window as unknown as { require?: (id: string) => any }).require;
+  return commonJsRequire ?? globalRequire ?? windowRequire;
+}
 
 type BackendMode = "acp" | "openai-compatible";
 type AgentPreset = "claude" | "codex" | "custom";
@@ -149,6 +187,10 @@ export default class ObssistantPlugin extends Plugin {
 
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+
+    if (!isAcpAvailable() && this.settings.backendMode === "acp") {
+      this.settings.backendMode = "openai-compatible";
+    }
   }
 
   async saveSettings() {
@@ -292,34 +334,36 @@ class ObssistantView extends ItemView {
     headerEl.createDiv({ cls: "obssistant-title", text: "Obssistant" });
 
     const controlsEl = headerEl.createDiv({ cls: "obssistant-controls" });
-    this.createHeaderSelect(
-      controlsEl,
-      "Agent",
-      this.plugin.settings.agentPreset,
-      [
-        { value: "claude", label: "Claude" },
-        { value: "codex", label: "Codex" },
-        { value: "custom", label: "Custom" }
-      ],
-      async (value) => {
-        this.plugin.settings.backendMode = "acp";
-        this.plugin.applyAgentPreset(value as AgentPreset);
-        await this.plugin.saveSettings();
-        await this.resetAcpSession("Agent changed. New session will start on next send.");
-      }
-    );
-    this.createHeaderSelect(
-      controlsEl,
-      "Model",
-      this.plugin.settings.acpModel,
-      ACP_MODEL_OPTIONS,
-      async (value) => {
-        this.plugin.settings.backendMode = "acp";
-        this.plugin.settings.acpModel = value;
-        await this.plugin.saveSettings();
-        await this.resetAcpSession("Model changed. New session will start on next send.");
-      }
-    );
+    if (isAcpAvailable()) {
+      this.createHeaderSelect(
+        controlsEl,
+        "Agent",
+        this.plugin.settings.agentPreset,
+        [
+          { value: "claude", label: "Claude" },
+          { value: "codex", label: "Codex" },
+          { value: "custom", label: "Custom" }
+        ],
+        async (value) => {
+          this.plugin.settings.backendMode = "acp";
+          this.plugin.applyAgentPreset(value as AgentPreset);
+          await this.plugin.saveSettings();
+          await this.resetAcpSession("Agent changed. New session will start on next send.");
+        }
+      );
+      this.createHeaderSelect(
+        controlsEl,
+        "Model",
+        this.plugin.settings.acpModel,
+        ACP_MODEL_OPTIONS,
+        async (value) => {
+          this.plugin.settings.backendMode = "acp";
+          this.plugin.settings.acpModel = value;
+          await this.plugin.saveSettings();
+          await this.resetAcpSession("Model changed. New session will start on next send.");
+        }
+      );
+    }
 
     const actionsEl = headerEl.createDiv({ cls: "obssistant-actions" });
     const clearButtonEl = actionsEl.createEl("button", {
@@ -354,12 +398,6 @@ class ObssistantView extends ItemView {
     }, true);
 
     const footerEl = composerEl.createDiv({ cls: "obssistant-composer-footer" });
-    footerEl.createDiv({
-      cls: "obssistant-hint",
-      text: this.plugin.settings.backendMode === "acp"
-        ? "Local ACP agent. Switch Claude, Codex, or custom in settings."
-        : "Uses active note and relevant vault context when enabled."
-    });
     this.sendButtonEl = footerEl.createEl("button", {
       cls: "mod-cta obssistant-send",
       text: "Send"
@@ -511,6 +549,10 @@ class ObssistantView extends ItemView {
 
     try {
       if (this.plugin.settings.backendMode === "acp") {
+        if (!isAcpAvailable()) {
+          throw new Error("Local ACP agents require Obsidian desktop. Switch Obssistant to an OpenAI-compatible endpoint in settings.");
+        }
+
         await this.requestAcpMessage(latestUserMessage);
         return;
       }
@@ -652,8 +694,10 @@ class ObssistantView extends ItemView {
 
     if (this.messages.length === 0) {
       const emptyEl = this.messagesEl.createDiv({ cls: "obssistant-empty" });
-      emptyEl.createDiv({ cls: "obssistant-empty-title", text: "Start with a note, a question, or a half-formed thought." });
-      emptyEl.createDiv({ cls: "obssistant-empty-copy", text: "Obssistant can bring the active note and a small set of related notes into the conversation." });
+      const iconEl = emptyEl.createDiv({ cls: "obssistant-empty-icon" });
+      iconEl.innerHTML = OBSSISTANT_ICON_SVG;
+      emptyEl.createDiv({ cls: "obssistant-empty-title", text: "Obssistant" });
+      emptyEl.createDiv({ cls: "obssistant-empty-copy", text: "Chat with your notes as context." });
       return;
     }
 
@@ -745,8 +789,13 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
 }
 
 async function loadSkills(app: App, agentPreset: AgentPreset): Promise<AgentSkill[]> {
+  if (!isAcpAvailable()) {
+    return [];
+  }
+
+  const { fs, path, os } = getNodeRuntime();
   const basePath = getVaultBasePath(app);
-  const skillDirs = getSkillDirectories(basePath, agentPreset);
+  const skillDirs = getSkillDirectories(basePath, agentPreset, path, os.homedir());
   const skillsByName = new Map<string, AgentSkill>();
 
   for (const skillDir of skillDirs) {
@@ -777,9 +826,12 @@ async function loadSkills(app: App, agentPreset: AgentPreset): Promise<AgentSkil
   return Array.from(skillsByName.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function getSkillDirectories(basePath: string, agentPreset: AgentPreset): string[] {
-  const home = os.homedir();
-
+function getSkillDirectories(
+  basePath: string,
+  agentPreset: AgentPreset,
+  path: NodePath,
+  home: string
+): string[] {
   if (agentPreset === "claude") {
     return [
       path.join(basePath, ".claude", "skills"),
@@ -1008,12 +1060,13 @@ class AcpClient {
       return;
     }
 
+    const { spawn, env: processEnv } = getNodeRuntime();
     const agentArgs = parseArgs(this.settings.agentArgs);
     const launch = getLaunchCommand(this.settings, agentArgs);
     const env = {
-      ...process.env,
+      ...processEnv,
       ...parseEnv(this.settings.agentEnv)
-    } as NodeJS.ProcessEnv;
+    };
 
     this.callbacks.onStatus(`Launching ${launch.displayCommand}`);
     this.child = spawn(launch.command, launch.args, {
@@ -1142,6 +1195,7 @@ class AcpClient {
       }
 
       if (message.method === "fs/write_text_file") {
+        const { fs, path } = getNodeRuntime();
         const filePath = requireVaultPath(this.vaultBasePath, String(message.params?.path ?? ""));
         const content = String(message.params?.content ?? "");
         await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -1231,6 +1285,7 @@ async function buildAcpPrompt(
 
   const basePath = getVaultBasePath(app);
   const content = await app.vault.cachedRead(activeFile);
+  const { path } = getNodeRuntime();
   prompt.push({
     type: "resource",
     resource: {
@@ -1309,6 +1364,7 @@ function parseEnv(raw: string): Record<string, string> {
 }
 
 function requireVaultPath(basePath: string, requestedPath: string): string {
+  const { path } = getNodeRuntime();
   const resolved = path.resolve(requestedPath);
   const base = path.resolve(basePath);
 
@@ -1320,6 +1376,7 @@ function requireVaultPath(basePath: string, requestedPath: string): string {
 }
 
 async function readTextFile(filePath: string, line?: number, limit?: number): Promise<string> {
+  const { fs } = getNodeRuntime();
   const content = await fs.readFile(filePath, "utf8");
   const startLine = line ?? 0;
   const lineLimit = limit ?? 0;
@@ -1486,22 +1543,28 @@ class ObssistantSettingTab extends PluginSettingTab {
 
     containerEl.createEl("h2", { text: "Obssistant" });
 
-    new Setting(containerEl)
-      .setName("Backend")
-      .setDesc("Use a local ACP agent, or the original OpenAI-compatible endpoint.")
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption("acp", "Local ACP agent")
-          .addOption("openai-compatible", "OpenAI-compatible endpoint")
-          .setValue(this.plugin.settings.backendMode)
-          .onChange(async (value: BackendMode) => {
-            this.plugin.settings.backendMode = value;
-            await this.plugin.saveSettings();
-            this.display();
-          })
-      );
+    if (isAcpAvailable()) {
+      new Setting(containerEl)
+        .setName("Backend")
+        .setDesc("Use a local ACP agent, or the original OpenAI-compatible endpoint.")
+        .addDropdown((dropdown) =>
+          dropdown
+            .addOption("acp", "Local ACP agent")
+            .addOption("openai-compatible", "OpenAI-compatible endpoint")
+            .setValue(this.plugin.settings.backendMode)
+            .onChange(async (value: BackendMode) => {
+              this.plugin.settings.backendMode = value;
+              await this.plugin.saveSettings();
+              this.display();
+            })
+        );
+    } else {
+      new Setting(containerEl)
+        .setName("Backend")
+        .setDesc("Mobile uses an OpenAI-compatible endpoint. Local ACP agents are available on desktop.");
+    }
 
-    if (this.plugin.settings.backendMode === "acp") {
+    if (isAcpAvailable() && this.plugin.settings.backendMode === "acp") {
       new Setting(containerEl)
         .setName("Agent")
         .setDesc("Preset command for a local ACP-compatible agent.")
