@@ -1,0 +1,26 @@
+{
+  "name": "obssistant",
+  "version": "0.1.0",
+  "description": "A FOSS natural agent interface for conversations with your Obsidian vault.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
+  },
+  "keywords": [
+    "obsidian",
+    "plugin",
+    "assistant",
+    "agent",
+    "vault"
+  ],
+  "author": "Theo Stowell",
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "@types/node": "^20.11.30",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "^1.8.7",
+    "typescript": "^5.8.2"
+  }
+}

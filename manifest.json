@@ -1,0 +1,9 @@
+{
+  "id": "obssistant",
+  "name": "Obssistant",
+  "version": "0.1.0",
+  "minAppVersion": "1.7.2",
+  "description": "A FOSS natural agent interface for conversations with your Obsidian vault.",
+  "author": "Theo Stowell",
+  "isDesktopOnly": true
+}
