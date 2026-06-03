@@ -47,8 +47,7 @@ The release assets for Obsidian are:
 Open Obsidian settings, then configure Obssistant:
 
 - Backend: choose local ACP agent or OpenAI-compatible endpoint.
-- Agent: choose Claude Agent, Codex, or custom.
-- Model: optionally choose a preferred ACP model. Obssistant applies it through the agent's `model` session config option when one is exposed.
+- Model: choose Opus or GPT; Obssistant automatically uses the matching local agent.
 - Tool updates: choose compact, hidden, or inline rendering for agent tool activity.
 - Command and arguments: defaults use `npx` to launch the Zed-maintained ACP adapters.
 - API endpoint: an OpenAI-compatible `/chat/completions` endpoint.
@@ -73,7 +72,7 @@ Local ACP mode is desktop-only because it launches subprocesses.
 
 On macOS, Obsidian may not inherit the same `PATH` as your terminal. Obssistant therefore launches local ACP agents through `/bin/zsh -lc` by default so tools such as `npx`, `node`, `claude`, and `codex` can be found through your normal shell setup.
 
-In the chat composer, press `Cmd+Enter` on macOS or `Ctrl+Enter` elsewhere to send. Plain `Enter` inserts a new line.
+In the chat composer, press `Enter` to send. Press `Shift+Enter` to insert a new line.
 
 ## Privacy
 

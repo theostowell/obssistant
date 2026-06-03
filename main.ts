@@ -4,8 +4,10 @@ import {
   FuzzyMatch,
   FuzzySuggestModal,
   ItemView,
+  Menu,
   MarkdownRenderer,
   MarkdownView,
+  Modal,
   Notice,
   Platform,
   Plugin,
@@ -13,11 +15,14 @@ import {
   RequestUrlParam,
   Setting,
   TFile,
+  ViewStateResult,
   WorkspaceLeaf,
-  requestUrl
+  requestUrl,
+  setIcon
 } from "obsidian";
 
 const VIEW_TYPE_OBSSISTANT = "obssistant-agent-view";
+const VIEW_TYPE_OBSSISTANT_SESSIONS = "obssistant-sessions-view";
 const OBSSISTANT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><defs><radialGradient id="obssistant-icon-cone" cx="36%" cy="30%" r="92%"><stop offset="0%" stop-color="#b89bff"/><stop offset="40%" stop-color="#8758ff"/><stop offset="78%" stop-color="#6c3dff"/><stop offset="100%" stop-color="#5429cc"/></radialGradient><linearGradient id="obssistant-icon-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#obssistant-icon-cone)"/><rect width="100" height="100" rx="22" fill="url(#obssistant-icon-sheen)"/></svg>`;
 
 type ChildProcessWithoutNullStreams = import("child_process").ChildProcessWithoutNullStreams;
@@ -85,6 +90,19 @@ interface ObssistantSettings {
   temperature: number;
 }
 
+interface ObssistantData {
+  settings?: Partial<ObssistantSettings>;
+  chats?: SavedObssistantChat[];
+  activeChatId?: string;
+  projects?: ObssistantProject[];
+}
+
+interface ObssistantChatBackupData {
+  chats?: SavedObssistantChat[];
+  activeChatId?: string;
+  savedAt?: number;
+}
+
 interface ChatMessage {
   role: "user" | "assistant" | "system" | "tool" | "permission";
   content: string;
@@ -93,12 +111,72 @@ interface ChatMessage {
   permissionStatus?: "pending" | "approved" | "denied";
 }
 
+interface PermissionOption {
+  optionId: string;
+  name: string;
+  kind?: string;
+}
+
+type PermissionDecision =
+  | { outcome: "selected"; optionId: string }
+  | { outcome: "cancelled" };
+
+interface ObssistantChat {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  contextSnapshots: SavedChatContext[];
+  archivedAt?: number;
+  acpClient: AcpClient | null;
+  status: string;
+  toolUpdateCount: number;
+  latestToolUpdate: string;
+  activeAcpAssistantMessage: ChatMessage | null;
+  isSending: boolean;
+}
+
+type ObssistantSession = ObssistantChat;
+
+interface ObssistantProject {
+  id: string;
+  title: string;
+  sessions: SavedObssistantSession[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface SavedObssistantSession {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  contextSnapshots: SavedChatContext[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface SavedObssistantChat {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  contextSnapshots: SavedChatContext[];
+  archivedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface SavedChatContext {
+  id: string;
+  createdAt: number;
+  userMessage: string;
+  text: string;
+}
+
 const DEFAULT_SETTINGS: ObssistantSettings = {
   backendMode: "acp",
   agentPreset: "claude",
-  acpModel: "",
+  acpModel: "claude-opus-4-8",
   toolUpdateMode: "compact",
-  userBubbleColor: "#448aff",
+  userBubbleColor: "",
   launchWithShell: true,
   shellCommand: "/bin/zsh",
   agentCommand: "npx",
@@ -117,6 +195,12 @@ const DEFAULT_SETTINGS: ObssistantSettings = {
 
 export default class ObssistantPlugin extends Plugin {
   declare settings: ObssistantSettings;
+  chats: SavedObssistantChat[] = [];
+  activeChatId = "";
+  activeChatView: ObssistantView | null = null;
+  private sessionViews = new Set<ObssistantSessionsView>();
+  private runningChatIds = new Set<string>();
+  private saveQueue: Promise<void> = Promise.resolve();
 
   async onload() {
     await this.loadSettings();
@@ -124,6 +208,10 @@ export default class ObssistantPlugin extends Plugin {
     this.registerView(
       VIEW_TYPE_OBSSISTANT,
       (leaf) => new ObssistantView(leaf, this)
+    );
+    this.registerView(
+      VIEW_TYPE_OBSSISTANT_SESSIONS,
+      (leaf) => new ObssistantSessionsView(leaf, this)
     );
 
     this.addRibbonIcon("sparkles", "Open Obssistant", () => {
@@ -158,16 +246,26 @@ export default class ObssistantPlugin extends Plugin {
     this.addSettingTab(new ObssistantSettingTab(this.app, this));
   }
 
-  onunload() {
+  async onunload() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_OBSSISTANT)) {
+      const view = leaf.view;
+      if (view instanceof ObssistantView) {
+        view.saveCurrentChat();
+      }
+    }
+
+    await this.saveWorkspaceState();
+    await this.saveQueue;
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_OBSSISTANT);
+    this.app.workspace.detachLeavesOfType(VIEW_TYPE_OBSSISTANT_SESSIONS);
   }
 
-  async activateView(seedPrompt?: string) {
+  async activateView(seedPrompt?: string, openInActiveTab = false) {
     const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_OBSSISTANT);
-    let leaf: WorkspaceLeaf | null = leaves[0] ?? null;
+    let leaf: WorkspaceLeaf | null = openInActiveTab ? null : leaves[0] ?? null;
 
     if (!leaf) {
-      leaf = this.app.workspace.getRightLeaf(true);
+      leaf = openInActiveTab ? this.app.workspace.getLeaf(false) : this.app.workspace.getLeaf("tab");
       if (!leaf) {
         new Notice("Could not open the Obssistant view.");
         return;
@@ -183,10 +281,64 @@ export default class ObssistantPlugin extends Plugin {
         view.setDraft(seedPrompt);
       }
     }
+
+    await this.activateSessionsView();
+  }
+
+  async activateSessionsView() {
+    const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_OBSSISTANT_SESSIONS);
+    let leaf: WorkspaceLeaf | null = leaves[0] ?? null;
+
+    if (!leaf) {
+      leaf = this.app.workspace.getLeftLeaf(false);
+      if (!leaf) {
+        new Notice("Could not open the Obssistant sessions view.");
+        return;
+      }
+      await leaf.setViewState({ type: VIEW_TYPE_OBSSISTANT_SESSIONS, active: true });
+    }
+  }
+
+  registerSessionView(view: ObssistantSessionsView) {
+    this.sessionViews.add(view);
+    view.renderSessions();
+  }
+
+  unregisterSessionView(view: ObssistantSessionsView) {
+    this.sessionViews.delete(view);
+  }
+
+  refreshSessionViews() {
+    for (const view of this.sessionViews) {
+      view.renderSessions();
+    }
+  }
+
+  tryStartChatRun(chatId: string): boolean {
+    if (this.runningChatIds.has(chatId)) {
+      return false;
+    }
+
+    this.runningChatIds.add(chatId);
+    return true;
+  }
+
+  finishChatRun(chatId: string) {
+    this.runningChatIds.delete(chatId);
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = await this.loadObssistantData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data.settings);
+    this.chats = normalizeChats(data);
+    this.activeChatId = getExistingChatId(this.chats, data.activeChatId);
+    this.settings.acpModel = normalizeAcpModel(this.settings.acpModel);
+    if (!ACP_MODEL_OPTIONS.some((option) => option.value === this.settings.acpModel)) {
+      this.settings.acpModel = ACP_MODEL_OPTIONS[0].value;
+    }
+    if (this.settings.agentPreset !== "custom") {
+      this.applyAgentPreset(getAgentPresetForModel(this.settings.acpModel));
+    }
 
     if (!isAcpAvailable() && this.settings.backendMode === "acp") {
       this.settings.backendMode = "openai-compatible";
@@ -194,7 +346,336 @@ export default class ObssistantPlugin extends Plugin {
   }
 
   async saveSettings() {
-    await this.saveData(this.settings);
+    await this.saveObssistantData();
+  }
+
+  async saveWorkspaceState() {
+    this.compactChats(this.activeChatId);
+    this.pruneEmptyPlaceholderChats(this.activeChatId);
+    await this.saveObssistantData();
+    this.refreshSessionViews();
+  }
+
+  getActiveChat(): SavedObssistantChat {
+    const chat = this.chats.find((entry) => entry.id === this.activeChatId);
+    if (chat) {
+      return chat;
+    }
+
+    const fallback = this.chats.find((entry) => entry.archivedAt === undefined) ?? this.chats[0] ?? createSavedChat("Untitled");
+    if (!this.chats.includes(fallback)) {
+      this.chats.push(fallback);
+    }
+    this.activeChatId = fallback.id;
+    return fallback;
+  }
+
+  createChat(title?: string): SavedObssistantChat {
+    if (!title || isUntitledChatTitle(title)) {
+      const emptyChat = this.chats.find((chat) => chat.archivedAt === undefined && isEmptyPlaceholderChat(chat));
+      if (emptyChat) {
+        this.activeChatId = emptyChat.id;
+        void this.saveWorkspaceState();
+        this.activeChatView?.loadActiveChat();
+        return emptyChat;
+      }
+    }
+
+    const chat = createSavedChat(getAvailableChatTitle(this.chats, title ?? "Untitled"));
+    this.chats.push(chat);
+    this.activeChatId = chat.id;
+    void this.saveWorkspaceState();
+    this.activeChatView?.loadActiveChat();
+    return chat;
+  }
+
+  getChat(chatId: string): SavedObssistantChat | undefined {
+    return this.chats.find((chat) => chat.id === chatId);
+  }
+
+  async openChat(chatId: string, openInNewTab = false) {
+    if (!this.chats.some((chat) => chat.id === chatId)) {
+      return;
+    }
+
+    this.pruneEmptyPlaceholderChats(chatId);
+    this.activeChatId = chatId;
+    await this.saveWorkspaceState();
+
+    const leaf = openInNewTab
+      ? this.app.workspace.getLeaf("tab")
+      : this.getOpenChatLeaf(chatId) ?? this.activeChatView?.leaf ?? this.app.workspace.getLeavesOfType(VIEW_TYPE_OBSSISTANT)[0] ?? this.app.workspace.getLeaf("tab");
+    if (!leaf) {
+      new Notice("Could not open the Obssistant chat.");
+      return;
+    }
+
+    await leaf.setViewState({
+      type: VIEW_TYPE_OBSSISTANT,
+      active: true,
+      state: { chatId }
+    });
+    this.app.workspace.revealLeaf(leaf);
+
+    const view = leaf.view;
+    if (view instanceof ObssistantView) {
+      view.loadChat(chatId);
+    }
+
+    await this.activateSessionsView();
+  }
+
+  private getOpenChatLeaf(chatId: string): WorkspaceLeaf | null {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_OBSSISTANT)) {
+      const view = leaf.view;
+      if (view instanceof ObssistantView && getStateChatId(view.getState()) === chatId) {
+        return leaf;
+      }
+    }
+
+    return null;
+  }
+
+  archiveChat(chatId: string) {
+    const chat = this.chats.find((entry) => entry.id === chatId);
+    if (!chat) {
+      return;
+    }
+
+    chat.archivedAt = Date.now();
+    chat.updatedAt = chat.archivedAt;
+    if (this.activeChatId === chatId) {
+      const nextChat = this.chats.find((entry) => entry.archivedAt === undefined) ?? this.createChat("Untitled");
+      this.activeChatId = nextChat.id;
+      this.activeChatView?.loadActiveChat();
+    }
+    void this.saveWorkspaceState();
+  }
+
+  deleteChat(chatId: string) {
+    const chatIndex = this.chats.findIndex((entry) => entry.id === chatId);
+    if (chatIndex === -1) {
+      return;
+    }
+
+    const wasActive = this.activeChatId === chatId;
+    this.chats.splice(chatIndex, 1);
+
+    if (this.chats.length === 0) {
+      this.chats.push(createSavedChat("New chat"));
+    }
+
+    if (wasActive) {
+      this.activeChatId = this.chats.find((entry) => entry.archivedAt === undefined)?.id ?? this.chats[0].id;
+      this.activeChatView?.loadActiveChat();
+    }
+
+    void this.saveWorkspaceState();
+  }
+
+  private pruneEmptyPlaceholderChats(keepChatId?: string) {
+    const realChats = this.chats.filter((chat) => !isEmptyPlaceholderChat(chat));
+    if (realChats.length === 0) {
+      this.keepSingleEmptyPlaceholderChat(keepChatId);
+      return;
+    }
+
+    const prunedChats = this.chats.filter((chat) => chat.id === keepChatId || !isEmptyPlaceholderChat(chat));
+    if (prunedChats.length === this.chats.length) {
+      return;
+    }
+
+    this.chats = prunedChats;
+    if (!this.chats.some((chat) => chat.id === this.activeChatId)) {
+      this.activeChatId = this.chats.find((chat) => chat.archivedAt === undefined)?.id ?? this.chats[0]?.id ?? "";
+    }
+  }
+
+  private compactChats(preferredChatId?: string) {
+    const compactedChats: SavedObssistantChat[] = [];
+    const signatureToIndex = new Map<string, number>();
+    const replacedIds = new Map<string, string>();
+
+    for (const chat of this.chats) {
+      const signature = getDuplicateChatSignature(chat);
+      if (!signature) {
+        compactedChats.push(chat);
+        continue;
+      }
+
+      const existingIndex = signatureToIndex.get(signature);
+      if (existingIndex === undefined) {
+        signatureToIndex.set(signature, compactedChats.length);
+        compactedChats.push(chat);
+        continue;
+      }
+
+      const existingChat = compactedChats[existingIndex];
+      const shouldReplace =
+        chat.id === preferredChatId ||
+        (existingChat.id !== preferredChatId && chat.updatedAt > existingChat.updatedAt);
+      const keptChat = shouldReplace ? chat : existingChat;
+      const droppedChat = shouldReplace ? existingChat : chat;
+
+      keptChat.createdAt = Math.min(existingChat.createdAt, chat.createdAt);
+      keptChat.updatedAt = Math.max(existingChat.updatedAt, chat.updatedAt);
+      keptChat.archivedAt = existingChat.archivedAt === undefined || chat.archivedAt === undefined
+        ? undefined
+        : Math.max(existingChat.archivedAt, chat.archivedAt);
+
+      compactedChats[existingIndex] = keptChat;
+      replacedIds.set(droppedChat.id, keptChat.id);
+      signatureToIndex.set(signature, existingIndex);
+    }
+
+    if (compactedChats.length !== this.chats.length) {
+      this.chats = compactedChats;
+      this.activeChatId = replacedIds.get(this.activeChatId) ?? this.activeChatId;
+    }
+  }
+
+  private keepSingleEmptyPlaceholderChat(preferredChatId?: string) {
+    if (this.chats.length <= 1) {
+      return;
+    }
+
+    const preferredChat = preferredChatId ? this.chats.find((chat) => chat.id === preferredChatId) : undefined;
+    const fallbackChat = this.chats
+      .filter((chat) => chat.archivedAt === undefined)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? this.chats[0];
+    const keptChat = preferredChat ?? fallbackChat;
+
+    this.chats = [keptChat];
+    this.activeChatId = keptChat.id;
+  }
+
+  restoreChat(chatId: string) {
+    const chat = this.chats.find((entry) => entry.id === chatId);
+    if (!chat) {
+      return;
+    }
+
+    chat.archivedAt = undefined;
+    chat.updatedAt = Date.now();
+    void this.saveWorkspaceState();
+  }
+
+  renameChat(chatId: string, title: string): SavedObssistantChat | undefined {
+    const chat = this.chats.find((entry) => entry.id === chatId);
+    if (!chat) {
+      return undefined;
+    }
+
+    chat.title = getAvailableChatTitle(this.chats, title, chatId);
+    chat.updatedAt = Date.now();
+    if (this.activeChatId === chatId) {
+      this.activeChatView?.setChatTitle(chat.title);
+    }
+    void this.saveWorkspaceState();
+    return chat;
+  }
+
+  getChatSummaries(): Array<{ id: string; title: string; messageCount: number; isActive: boolean }> {
+    return this.chats
+      .filter((chat) => chat.archivedAt === undefined)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((chat) => ({
+        id: chat.id,
+        title: chat.title,
+        messageCount: chat.messages.length,
+        isActive: chat.id === this.activeChatId
+      }));
+  }
+
+  getArchivedChatSummaries(): Array<{ id: string; title: string; messageCount: number; isActive: boolean }> {
+    return this.chats
+      .filter((chat) => chat.archivedAt !== undefined)
+      .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
+      .map((chat) => ({
+        id: chat.id,
+        title: chat.title,
+        messageCount: chat.messages.length,
+        isActive: chat.id === this.activeChatId
+      }));
+  }
+
+  private async loadObssistantData(): Promise<ObssistantData> {
+    const rawData = await this.loadData();
+    const data = normalizeLoadedObssistantData(rawData);
+    const backupData = await this.loadChatBackupData();
+    if (backupData && shouldUseChatBackup(data, backupData)) {
+      return {
+        ...data,
+        chats: backupData.chats,
+        activeChatId: backupData.activeChatId ?? data.activeChatId
+      };
+    }
+
+    return data;
+  }
+
+  private async saveObssistantData() {
+    const data = this.createObssistantDataSnapshot();
+    const previousSave = this.saveQueue.catch(() => undefined);
+    this.saveQueue = previousSave.then(async () => {
+      await this.saveData(data);
+      await this.saveChatBackupData(data);
+    });
+    await this.saveQueue;
+  }
+
+  private createObssistantDataSnapshot(): ObssistantData {
+    return {
+      settings: { ...this.settings },
+      chats: cloneSavedChats(this.chats),
+      activeChatId: this.activeChatId
+    };
+  }
+
+  private async loadChatBackupData(): Promise<ObssistantChatBackupData | undefined> {
+    const backupPath = this.getChatBackupPath();
+    if (!backupPath) {
+      return undefined;
+    }
+
+    try {
+      if (!await this.app.vault.adapter.exists(backupPath)) {
+        return undefined;
+      }
+
+      const rawBackup = JSON.parse(await this.app.vault.adapter.read(backupPath));
+      if (!rawBackup || typeof rawBackup !== "object") {
+        return undefined;
+      }
+
+      return rawBackup as ObssistantChatBackupData;
+    } catch (error) {
+      console.warn("Obssistant could not read chat backup data.", error);
+      return undefined;
+    }
+  }
+
+  private async saveChatBackupData(data: ObssistantData) {
+    const backupPath = this.getChatBackupPath();
+    if (!backupPath) {
+      return;
+    }
+
+    const backupData: ObssistantChatBackupData = {
+      chats: cloneSavedChats(data.chats ?? []),
+      activeChatId: data.activeChatId,
+      savedAt: Date.now()
+    };
+
+    try {
+      await this.app.vault.adapter.write(backupPath, JSON.stringify(backupData, null, 2));
+    } catch (error) {
+      console.warn("Obssistant could not write chat backup data.", error);
+    }
+  }
+
+  private getChatBackupPath(): string | undefined {
+    return this.manifest.dir ? `${this.manifest.dir}/chats.json` : undefined;
   }
 
   applyAgentPreset(preset: AgentPreset) {
@@ -213,13 +694,211 @@ export default class ObssistantPlugin extends Plugin {
 }
 
 const ACP_MODEL_OPTIONS = [
-  { value: "", label: "Default model" },
-  { value: "claude-sonnet-4-5", label: "Claude Sonnet" },
-  { value: "claude-opus-4-1", label: "Claude Opus" },
-  { value: "claude-haiku-4-5", label: "Claude Haiku" },
-  { value: "gpt-5-codex", label: "GPT-5 Codex" },
-  { value: "gpt-5", label: "GPT-5" }
+  { value: "claude-opus-4-8", label: "Opus 4.8" },
+  { value: "claude-opus-4-7", label: "Opus 4.7" },
+  { value: "gpt-5.5", label: "GPT 5.5" },
+  { value: "gpt-5.4", label: "GPT 5.4" }
 ];
+
+function normalizeAcpModel(model: string): string {
+  const trimmedModel = model.trim();
+  if (trimmedModel === "claude-opus-4.8") {
+    return "claude-opus-4-8";
+  }
+
+  if (trimmedModel === "claude-opus-4.7") {
+    return "claude-opus-4-7";
+  }
+
+  return trimmedModel;
+}
+
+function getAgentPresetForModel(model: string): AgentPreset {
+  if (model.toLowerCase().startsWith("gpt")) {
+    return "codex";
+  }
+
+  return "claude";
+}
+
+function normalizeLoadedObssistantData(rawData: unknown): ObssistantData {
+  if (!rawData || typeof rawData !== "object") {
+    return {};
+  }
+
+  if ("settings" in rawData || "projects" in rawData || "chats" in rawData) {
+    return rawData as ObssistantData;
+  }
+
+  return { settings: rawData as Partial<ObssistantSettings> };
+}
+
+function shouldUseChatBackup(data: ObssistantData, backupData: ObssistantChatBackupData): boolean {
+  const backupChats = Array.isArray(backupData.chats) ? backupData.chats : [];
+  if (backupChats.length === 0) {
+    return false;
+  }
+
+  const dataChats = Array.isArray(data.chats) ? data.chats : [];
+  const dataRealChats = countRealSavedChats(dataChats);
+  const backupRealChats = countRealSavedChats(backupChats);
+
+  if (dataRealChats === 0 && backupRealChats > 0) {
+    return true;
+  }
+
+  return backupRealChats > dataRealChats && backupRealChats > 0;
+}
+
+function countRealSavedChats(chats: SavedObssistantChat[]): number {
+  return chats.filter((chat) => !isEmptyPlaceholderChat(normalizeSavedChat(chat, 0))).length;
+}
+
+function cloneSavedChats(chats: SavedObssistantChat[]): SavedObssistantChat[] {
+  return chats.map((chat) => ({
+    ...chat,
+    messages: chat.messages.map((message) => ({ ...message })),
+    contextSnapshots: chat.contextSnapshots.map((snapshot) => ({ ...snapshot }))
+  }));
+}
+
+function createId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createSavedChat(title: string): SavedObssistantChat {
+  const now = Date.now();
+  return {
+    id: createId("chat"),
+    title,
+    messages: [],
+    contextSnapshots: [],
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function normalizeChats(data: ObssistantData): SavedObssistantChat[] {
+  const normalizedChats = Array.isArray(data.chats)
+    ? data.chats.map((chat, index) => normalizeSavedChat(chat, index))
+    : [];
+
+  if (normalizedChats.length > 0) {
+    return compactLoadedChats(pruneLoadedEmptyPlaceholderChats(normalizedChats));
+  }
+
+  const migratedProjectChats = Array.isArray(data.projects)
+    ? data.projects.flatMap((project) =>
+      (project.sessions ?? []).map((session, index) => normalizeSavedChat({
+        ...session,
+        title: session.title || `Chat ${index + 1}`
+      }, index))
+    )
+    : [];
+
+  return migratedProjectChats.length > 0 ? compactLoadedChats(pruneLoadedEmptyPlaceholderChats(migratedProjectChats)) : [createSavedChat("New chat")];
+}
+
+function pruneLoadedEmptyPlaceholderChats(chats: SavedObssistantChat[]): SavedObssistantChat[] {
+  if (!chats.some((chat) => !isEmptyPlaceholderChat(chat))) {
+    return chats.length > 0 ? [chats.sort((a, b) => b.updatedAt - a.updatedAt)[0]] : chats;
+  }
+
+  return chats.filter((chat) => !isEmptyPlaceholderChat(chat));
+}
+
+function compactLoadedChats(chats: SavedObssistantChat[]): SavedObssistantChat[] {
+  const compactedChats: SavedObssistantChat[] = [];
+  const signatureToIndex = new Map<string, number>();
+
+  for (const chat of chats) {
+    const signature = getDuplicateChatSignature(chat);
+    if (!signature) {
+      compactedChats.push(chat);
+      continue;
+    }
+
+    const existingIndex = signatureToIndex.get(signature);
+    if (existingIndex === undefined) {
+      signatureToIndex.set(signature, compactedChats.length);
+      compactedChats.push(chat);
+      continue;
+    }
+
+    const existingChat = compactedChats[existingIndex];
+    const keptChat = chat.updatedAt > existingChat.updatedAt ? chat : existingChat;
+    keptChat.createdAt = Math.min(existingChat.createdAt, chat.createdAt);
+    keptChat.updatedAt = Math.max(existingChat.updatedAt, chat.updatedAt);
+    keptChat.archivedAt = existingChat.archivedAt === undefined || chat.archivedAt === undefined
+      ? undefined
+      : Math.max(existingChat.archivedAt, chat.archivedAt);
+    compactedChats[existingIndex] = keptChat;
+  }
+
+  return compactedChats;
+}
+
+function normalizeSavedChat(chat: SavedObssistantChat, index: number): SavedObssistantChat {
+  const now = Date.now();
+  return {
+    id: typeof chat.id === "string" && chat.id ? chat.id : createId("chat"),
+    title: typeof chat.title === "string" && chat.title ? chat.title : `Chat ${index + 1}`,
+    messages: Array.isArray(chat.messages) ? chat.messages.filter(isPersistableMessage) : [],
+    contextSnapshots: Array.isArray(chat.contextSnapshots)
+      ? chat.contextSnapshots.filter(isPersistableContextSnapshot)
+      : [],
+    archivedAt: typeof chat.archivedAt === "number" ? chat.archivedAt : undefined,
+    createdAt: typeof chat.createdAt === "number" ? chat.createdAt : now,
+    updatedAt: typeof chat.updatedAt === "number" ? chat.updatedAt : now
+  };
+}
+
+function isPersistableMessage(message: ChatMessage): boolean {
+  return (
+    message &&
+    typeof message.content === "string" &&
+    (message.role === "user" || message.role === "assistant" || message.role === "tool")
+  );
+}
+
+function isPersistableContextSnapshot(snapshot: SavedChatContext): boolean {
+  return (
+    snapshot &&
+    typeof snapshot.id === "string" &&
+    typeof snapshot.createdAt === "number" &&
+    typeof snapshot.userMessage === "string" &&
+    typeof snapshot.text === "string"
+  );
+}
+
+function isEmptyPlaceholderChat(chat: SavedObssistantChat): boolean {
+  return (
+    isUntitledChatTitle(chat.title) &&
+    chat.messages.length === 0 &&
+    chat.contextSnapshots.length === 0
+  );
+}
+
+function getDuplicateChatSignature(chat: SavedObssistantChat): string | null {
+  if (chat.messages.length === 0) {
+    return null;
+  }
+
+  return JSON.stringify({
+    archived: chat.archivedAt !== undefined,
+    messages: chat.messages.map((message) => ({
+      role: message.role,
+      content: message.content
+    }))
+  });
+}
+
+function getExistingChatId(chats: SavedObssistantChat[], id: string | undefined): string {
+  return chats.find((chat) => chat.id === id && chat.archivedAt === undefined)?.id
+    ?? chats.find((chat) => chat.archivedAt === undefined)?.id
+    ?? chats[0]?.id
+    ?? "";
+}
 
 interface AgentSkill {
   name: string;
@@ -293,19 +972,426 @@ class FileSuggestModal extends FuzzySuggestModal<TFile> {
   }
 }
 
+class PermissionRequestModal extends Modal {
+  private title: string;
+  private description: string;
+  private options: PermissionOption[];
+  private onDecision: (decision: PermissionDecision) => void;
+  private hasAnswered = false;
+
+  constructor(
+    app: App,
+    title: string,
+    description: string,
+    options: PermissionOption[],
+    onDecision: (decision: PermissionDecision) => void
+  ) {
+    super(app);
+    this.title = title;
+    this.description = description;
+    this.options = options;
+    this.onDecision = onDecision;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("obssistant-permission-modal");
+
+    contentEl.createEl("h2", { text: this.title || "Approve action" });
+
+    if (this.description) {
+      contentEl.createDiv({
+        cls: "obssistant-permission-description",
+        text: this.description
+      });
+    }
+
+    const actionsEl = contentEl.createDiv({ cls: "obssistant-permission-actions" });
+    for (const option of this.getVisibleOptions()) {
+      const buttonEl = actionsEl.createEl("button", {
+        text: getPermissionActionLabel(option)
+      });
+      if (isAllowPermissionOption(option)) {
+        buttonEl.addClass("mod-cta");
+      }
+      buttonEl.addEventListener("click", () => {
+        this.choose({ outcome: "selected", optionId: option.optionId });
+      });
+    }
+
+    if (!this.options.some(isRejectPermissionOption)) {
+      const cancelButtonEl = actionsEl.createEl("button", { text: "Cancel" });
+      cancelButtonEl.addEventListener("click", () => {
+        this.choose({ outcome: "cancelled" });
+      });
+    }
+  }
+
+  onClose() {
+    this.contentEl.empty();
+    if (!this.hasAnswered) {
+      this.choose({ outcome: "cancelled" });
+    }
+  }
+
+  private choose(decision: PermissionDecision) {
+    if (this.hasAnswered) {
+      return;
+    }
+
+    this.hasAnswered = true;
+    this.onDecision(decision);
+    this.close();
+  }
+
+  private getVisibleOptions(): PermissionOption[] {
+    const allowOption = this.options.find(isAllowPermissionOption);
+    const rejectOption = this.options.find(isRejectPermissionOption);
+    if (allowOption || rejectOption) {
+      return [rejectOption, allowOption].filter((option): option is PermissionOption => Boolean(option));
+    }
+
+    if (this.options.length > 0) {
+      return this.options;
+    }
+
+    return [
+      { optionId: "allow-once", name: "Approve", kind: "allow_once" },
+      { optionId: "reject-once", name: "Deny", kind: "reject_once" }
+    ];
+  }
+}
+
+class ObssistantSessionsView extends ItemView {
+  private plugin: ObssistantPlugin;
+  private listEl: HTMLElement;
+  private renamingChatId: string | null = null;
+  private archivedChatsCollapsed = false;
+
+  constructor(leaf: WorkspaceLeaf, plugin: ObssistantPlugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+
+  getViewType() {
+    return VIEW_TYPE_OBSSISTANT_SESSIONS;
+  }
+
+  getDisplayText() {
+    return "Chats";
+  }
+
+  getIcon() {
+    return "list-tree";
+  }
+
+  async onOpen() {
+    const container = this.containerEl.children[1];
+    container.empty();
+    container.addClass("obssistant-sessions-view");
+
+    const sessionHeaderEl = container.createDiv({ cls: "obssistant-sessions-header" });
+    sessionHeaderEl.createDiv({ cls: "obssistant-sessions-title", text: "Chats" });
+    const newChatButtonEl = sessionHeaderEl.createEl("button", {
+      cls: "clickable-icon",
+      attr: { "aria-label": "New chat" }
+    });
+    setIcon(newChatButtonEl, "plus");
+    newChatButtonEl.addEventListener("click", () => {
+      const chat = this.plugin.createChat();
+      void this.plugin.openChat(chat.id);
+    });
+
+    this.listEl = container.createDiv({ cls: "obssistant-sessions-list" });
+    this.plugin.registerSessionView(this);
+  }
+
+  async onClose() {
+    this.plugin.unregisterSessionView(this);
+  }
+
+  renderSessions() {
+    if (!this.listEl) {
+      return;
+    }
+
+    this.listEl.empty();
+
+    const activeChats = this.plugin.getChatSummaries();
+    const archivedChats = this.plugin.getArchivedChatSummaries();
+
+    if (activeChats.length === 0 && archivedChats.length === 0) {
+      this.listEl.createDiv({ cls: "obssistant-sessions-empty", text: "No chats yet." });
+      return;
+    }
+
+    for (const chat of activeChats) {
+      const rowEl = this.createChatRow(chat);
+      const archiveEl = rowEl.createEl("button", {
+        cls: "clickable-icon obssistant-session-archive",
+        attr: { "aria-label": `Archive ${chat.title}` }
+      });
+      setIcon(archiveEl, "archive");
+      archiveEl.addEventListener("contextmenu", (event) => {
+        this.openChatContextMenu(event, chat, false);
+      });
+      archiveEl.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.plugin.archiveChat(chat.id);
+      });
+    }
+
+    if (archivedChats.length > 0) {
+      const archivedHeaderEl = this.listEl.createDiv({
+        cls: `obssistant-sessions-header obssistant-sessions-archived-header${this.archivedChatsCollapsed ? " is-collapsed" : ""}`
+      });
+      archivedHeaderEl.createDiv({ cls: "obssistant-sessions-title", text: "Archived" });
+      archivedHeaderEl.addEventListener("contextmenu", (event) => {
+        this.openArchivedContextMenu(event);
+      });
+      const toggleArchivedEl = archivedHeaderEl.createEl("button", {
+        cls: "clickable-icon obssistant-sessions-toggle obssistant-sessions-archive-toggle",
+        attr: {
+          "aria-expanded": String(!this.archivedChatsCollapsed),
+          "aria-label": `${this.archivedChatsCollapsed ? "Show" : "Hide"} archived chats`
+        }
+      });
+      setIcon(toggleArchivedEl, "chevron-down");
+      toggleArchivedEl.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.archivedChatsCollapsed = !this.archivedChatsCollapsed;
+        this.renderSessions();
+      });
+      archivedHeaderEl.addEventListener("click", () => {
+        this.archivedChatsCollapsed = !this.archivedChatsCollapsed;
+        this.renderSessions();
+      });
+
+      if (!this.archivedChatsCollapsed) {
+        for (const chat of archivedChats) {
+          const rowEl = this.createChatRow(chat, true);
+          const restoreEl = rowEl.createEl("button", {
+            cls: "clickable-icon obssistant-session-archive",
+            attr: { "aria-label": `Restore ${chat.title}` }
+          });
+          setIcon(restoreEl, "rotate-ccw");
+          restoreEl.addEventListener("contextmenu", (event) => {
+            this.openChatContextMenu(event, chat, true);
+          });
+          restoreEl.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.plugin.restoreChat(chat.id);
+          });
+        }
+      }
+    }
+  }
+
+  private createChatRow(
+    chat: { id: string; title: string; isActive: boolean },
+    isArchived = false
+  ): HTMLElement {
+    const rowEl = this.listEl.createDiv({
+      cls: `obssistant-session-row${isArchived ? " is-archived" : ""}${chat.isActive ? " is-active" : ""}`
+    });
+    rowEl.addEventListener("contextmenu", (event) => {
+      this.openChatContextMenu(event, chat, isArchived);
+    });
+
+    if (this.renamingChatId === chat.id) {
+      const inputEl = rowEl.createEl("input", {
+        cls: "obssistant-session-rename-input",
+        attr: {
+          "aria-label": `Rename ${chat.title}`,
+          type: "text"
+        }
+      });
+      inputEl.value = chat.title;
+      let isFinished = false;
+      const commitRename = () => {
+        if (isFinished) {
+          return;
+        }
+
+        isFinished = true;
+        this.renamingChatId = null;
+        this.plugin.renameChat(chat.id, inputEl.value);
+      };
+      const cancelRename = () => {
+        if (isFinished) {
+          return;
+        }
+
+        isFinished = true;
+        this.renamingChatId = null;
+        this.renderSessions();
+      };
+
+      inputEl.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitRename();
+        }
+
+        if (event.key === "Escape") {
+          event.preventDefault();
+          cancelRename();
+        }
+      });
+      inputEl.addEventListener("blur", commitRename);
+      window.setTimeout(() => {
+        inputEl.focus();
+        inputEl.select();
+      }, 0);
+      return rowEl;
+    }
+
+    const itemEl = rowEl.createEl("button", {
+      cls: "obssistant-session-item",
+      attr: { "aria-label": chat.title }
+    });
+    itemEl.createSpan({ cls: "obssistant-session-item-title", text: chat.title });
+    itemEl.addEventListener("contextmenu", (event) => {
+      this.openChatContextMenu(event, chat, isArchived);
+    });
+    itemEl.addEventListener("click", (event) => {
+      void this.plugin.openChat(chat.id, isOpenInNewTabClick(event));
+    });
+    itemEl.addEventListener("auxclick", (event) => {
+      if (event.button !== 1) {
+        return;
+      }
+
+      event.preventDefault();
+      void this.plugin.openChat(chat.id, true);
+    });
+    itemEl.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      this.startRename(chat.id);
+    });
+    itemEl.addEventListener("keydown", (event) => {
+      if (event.key === "F2") {
+        event.preventDefault();
+        this.startRename(chat.id);
+      }
+    });
+
+    const renameEl = rowEl.createEl("button", {
+      cls: "clickable-icon obssistant-session-rename",
+      attr: { "aria-label": `Rename ${chat.title}` }
+    });
+    setIcon(renameEl, "pencil");
+    renameEl.addEventListener("contextmenu", (event) => {
+      this.openChatContextMenu(event, chat, isArchived);
+    });
+    renameEl.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.startRename(chat.id);
+    });
+
+    return rowEl;
+  }
+
+  private openChatContextMenu(
+    event: MouseEvent,
+    chat: { id: string; title: string; isActive: boolean },
+    isArchived: boolean
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const menu = new Menu();
+    menu.addItem((item) => {
+      item
+        .setTitle("Open")
+        .setIcon("sparkles")
+        .onClick(() => {
+          void this.plugin.openChat(chat.id);
+        });
+    });
+    menu.addItem((item) => {
+      item
+        .setTitle("Open in new tab")
+        .setIcon("square-plus")
+        .onClick(() => {
+          void this.plugin.openChat(chat.id, true);
+        });
+    });
+    menu.addSeparator();
+    menu.addItem((item) => {
+      item
+        .setTitle("Rename")
+        .setIcon("pencil")
+        .onClick(() => {
+          this.startRename(chat.id);
+        });
+    });
+    menu.addItem((item) => {
+      item
+        .setTitle(isArchived ? "Restore" : "Archive")
+        .setIcon(isArchived ? "rotate-ccw" : "archive")
+        .onClick(() => {
+          if (isArchived) {
+            this.plugin.restoreChat(chat.id);
+          } else {
+            this.plugin.archiveChat(chat.id);
+          }
+        });
+    });
+    menu.addSeparator();
+    menu.addItem((item) => {
+      item
+        .setTitle("Delete")
+        .setIcon("trash-2")
+        .onClick(() => {
+          this.plugin.deleteChat(chat.id);
+        });
+    });
+    menu.showAtMouseEvent(event);
+  }
+
+  private openArchivedContextMenu(event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const menu = new Menu();
+    menu.addItem((item) => {
+      item
+        .setTitle(this.archivedChatsCollapsed ? "Show archived chats" : "Hide archived chats")
+        .setIcon(this.archivedChatsCollapsed ? "chevron-right" : "chevron-down")
+        .onClick(() => {
+          this.archivedChatsCollapsed = !this.archivedChatsCollapsed;
+          this.renderSessions();
+        });
+    });
+    menu.showAtMouseEvent(event);
+  }
+
+  private startRename(chatId: string) {
+    this.renamingChatId = chatId;
+    this.renderSessions();
+  }
+}
+
 class ObssistantView extends ItemView {
   private plugin: ObssistantPlugin;
-  private messages: ChatMessage[] = [];
-  private acpClient: AcpClient | null = null;
+  private chat: ObssistantChat;
+  private stateChatId: string | null = null;
+  private conversationEl: HTMLElement;
   private messagesEl: HTMLElement;
   private inputEl: HTMLTextAreaElement;
+  private composerHighlightEl: HTMLElement;
   private sendButtonEl: HTMLButtonElement;
   private statusEl: HTMLElement;
-  private toolUpdateCount = 0;
-  private latestToolUpdate = "";
-  private pendingPermissionResolvers = new Map<number, (approved: boolean) => void>();
-  private sendShortcutHandledAt = 0;
-  private isSending = false;
+  private knownSkillNames = new Set<string>();
+  private composerFileReferences = new Set<string>();
+  private pendingPermissionResolvers = new Map<number, (decision: PermissionDecision) => void>();
+  private pendingPermissionModals = new Map<number, PermissionRequestModal>();
 
   constructor(leaf: WorkspaceLeaf, plugin: ObssistantPlugin) {
     super(leaf);
@@ -317,11 +1403,31 @@ class ObssistantView extends ItemView {
   }
 
   getDisplayText() {
-    return "Obssistant";
+    return this.chat?.title || this.getStateChat()?.title || this.plugin.getActiveChat().title || "Untitled";
   }
 
   getIcon() {
     return "sparkles";
+  }
+
+  getState(): Record<string, unknown> {
+    return {
+      ...super.getState(),
+      chatId: this.chat?.id ?? this.stateChatId ?? this.plugin.activeChatId
+    };
+  }
+
+  async setState(state: unknown, result: ViewStateResult) {
+    await super.setState(state, result);
+    const chatId = getStateChatId(state);
+    if (chatId && this.plugin.getChat(chatId)) {
+      this.stateChatId = chatId;
+      this.plugin.activeChatId = chatId;
+    }
+
+    if (this.conversationEl) {
+      this.loadChat(this.stateChatId ?? undefined);
+    }
   }
 
   async onOpen() {
@@ -330,59 +1436,19 @@ class ObssistantView extends ItemView {
     container.addClass("obssistant-view");
     applyUserBubbleCssProps(container as HTMLElement, this.plugin.settings.userBubbleColor);
 
-    const headerEl = container.createDiv({ cls: "obssistant-header" });
-    headerEl.createDiv({ cls: "obssistant-title", text: "Obssistant" });
+    this.plugin.activeChatView = this;
+    this.loadChat(this.stateChatId ?? undefined);
+    this.conversationEl = container.createDiv({ cls: "obssistant-conversation" });
+    this.messagesEl = this.conversationEl.createDiv({ cls: "obssistant-messages" });
+    this.statusEl = this.conversationEl.createDiv({ cls: "obssistant-status" });
 
-    const controlsEl = headerEl.createDiv({ cls: "obssistant-controls" });
-    if (isAcpAvailable()) {
-      this.createHeaderSelect(
-        controlsEl,
-        "Agent",
-        this.plugin.settings.agentPreset,
-        [
-          { value: "claude", label: "Claude" },
-          { value: "codex", label: "Codex" },
-          { value: "custom", label: "Custom" }
-        ],
-        async (value) => {
-          this.plugin.settings.backendMode = "acp";
-          this.plugin.applyAgentPreset(value as AgentPreset);
-          await this.plugin.saveSettings();
-          await this.resetAcpSession("Agent changed. New session will start on next send.");
-        }
-      );
-      this.createHeaderSelect(
-        controlsEl,
-        "Model",
-        this.plugin.settings.acpModel,
-        ACP_MODEL_OPTIONS,
-        async (value) => {
-          this.plugin.settings.backendMode = "acp";
-          this.plugin.settings.acpModel = value;
-          await this.plugin.saveSettings();
-          await this.resetAcpSession("Model changed. New session will start on next send.");
-        }
-      );
-    }
-
-    const actionsEl = headerEl.createDiv({ cls: "obssistant-actions" });
-    const clearButtonEl = actionsEl.createEl("button", {
-      cls: "clickable-icon",
-      attr: { "aria-label": "Clear conversation" }
+    const composerEl = this.conversationEl.createDiv({ cls: "obssistant-composer" });
+    const inputWrapEl = composerEl.createDiv({ cls: "obssistant-input-wrap" });
+    this.composerHighlightEl = inputWrapEl.createDiv({
+      cls: "obssistant-input-highlights",
+      attr: { "aria-hidden": "true" }
     });
-    clearButtonEl.createSpan({ cls: "svg-icon lucide-trash-2" });
-    clearButtonEl.setText("Clear");
-    clearButtonEl.addEventListener("click", () => {
-      this.denyPendingPermissions();
-      this.messages = [];
-      this.renderMessages();
-    });
-
-    this.messagesEl = container.createDiv({ cls: "obssistant-messages" });
-    this.statusEl = container.createDiv({ cls: "obssistant-status" });
-
-    const composerEl = container.createDiv({ cls: "obssistant-composer" });
-    this.inputEl = composerEl.createEl("textarea", {
+    this.inputEl = inputWrapEl.createEl("textarea", {
       cls: "obssistant-input",
       attr: {
         placeholder: "Ask about your vault...",
@@ -393,11 +1459,47 @@ class ObssistantView extends ItemView {
     this.inputEl.addEventListener("keydown", (event) => {
       this.handleComposerKeydown(event);
     }, true);
-    this.inputEl.addEventListener("keyup", (event) => {
-      this.handleComposerKeyup(event);
-    }, true);
+    this.inputEl.addEventListener("input", () => {
+      this.renderComposerHighlights();
+    });
+    this.inputEl.addEventListener("scroll", () => {
+      this.syncComposerHighlightScroll();
+    });
+    this.registerDomEvent(document, "keydown", (event) => {
+      this.handleComposerDocumentKeydown(event);
+    }, { capture: true });
 
     const footerEl = composerEl.createDiv({ cls: "obssistant-composer-footer" });
+    const controlsEl = footerEl.createDiv({ cls: "obssistant-controls" });
+    if (isAcpAvailable()) {
+      this.createHeaderSelect(
+        controlsEl,
+        "Model",
+        this.plugin.settings.acpModel,
+        ACP_MODEL_OPTIONS,
+        async (value) => {
+          const model = normalizeAcpModel(value);
+          this.plugin.settings.backendMode = "acp";
+          this.plugin.settings.acpModel = model;
+          this.plugin.applyAgentPreset(getAgentPresetForModel(model));
+          await this.plugin.saveSettings();
+          await this.resetAcpSession("Model and agent changed. New session will start on next send.");
+          await this.refreshComposerSkills();
+        }
+      );
+    }
+
+    const actionsEl = footerEl.createDiv({ cls: "obssistant-actions" });
+    const archiveButtonEl = actionsEl.createEl("button", {
+      cls: "clickable-icon",
+      attr: { "aria-label": "Archive chat" }
+    });
+    setIcon(archiveButtonEl, "archive");
+    archiveButtonEl.addEventListener("click", async () => {
+      this.denyPendingPermissions();
+      await this.chat?.acpClient?.dispose();
+      this.plugin.archiveChat(this.getActiveSession().id);
+    });
     this.sendButtonEl = footerEl.createEl("button", {
       cls: "mod-cta obssistant-send",
       text: "Send"
@@ -407,6 +1509,41 @@ class ObssistantView extends ItemView {
     });
 
     this.renderMessages();
+    void this.refreshComposerSkills();
+  }
+
+  loadActiveChat() {
+    this.loadChat();
+  }
+
+  loadChat(chatId?: string) {
+    const savedChat = chatId ? this.plugin.getChat(chatId) : undefined;
+    this.chat = this.createRuntimeChat(savedChat ?? this.getStateChat() ?? this.plugin.getActiveChat());
+    this.stateChatId = this.chat.id;
+    this.plugin.activeChatId = this.chat.id;
+    this.refreshViewHeader();
+
+    if (this.inputEl) {
+      this.inputEl.value = "";
+      this.composerFileReferences.clear();
+      this.renderComposerHighlights();
+    }
+
+    if (this.messagesEl && this.statusEl && this.sendButtonEl) {
+      this.renderMessages();
+    }
+  }
+
+  async onClose() {
+    this.denyPendingPermissions();
+    if (this.chat?.acpClient) {
+      await this.chat.acpClient.dispose();
+      this.chat.acpClient = null;
+    }
+    if (this.plugin.activeChatView === this) {
+      this.plugin.activeChatView = null;
+    }
+    this.plugin.refreshSessionViews();
   }
 
   private createHeaderSelect(
@@ -417,11 +1554,11 @@ class ObssistantView extends ItemView {
     onChange: (value: string) => Promise<void>
   ) {
     const wrapperEl = parentEl.createDiv({ cls: "obssistant-select-wrap" });
-    wrapperEl.createSpan({ cls: "obssistant-select-label", text: label });
     const selectEl = wrapperEl.createEl("select", {
       cls: "dropdown obssistant-select",
       attr: { "aria-label": label }
     });
+    wrapperEl.createSpan({ cls: "obssistant-select-label", text: label });
 
     for (const option of options) {
       selectEl.createEl("option", {
@@ -436,16 +1573,84 @@ class ObssistantView extends ItemView {
     });
   }
 
+  private getActiveSession(): ObssistantSession {
+    return this.chat;
+  }
+
+  saveCurrentChat() {
+    this.persistSessions();
+  }
+
+  private getStateChat(): SavedObssistantChat | undefined {
+    return this.stateChatId ? this.plugin.getChat(this.stateChatId) : undefined;
+  }
+
+  private createRuntimeChat(savedChat: SavedObssistantChat): ObssistantChat {
+    return {
+      id: savedChat.id,
+      title: savedChat.title,
+      messages: savedChat.messages.map((message) => ({ ...message })),
+      contextSnapshots: savedChat.contextSnapshots.map((snapshot) => ({ ...snapshot })),
+      archivedAt: savedChat.archivedAt,
+      acpClient: null,
+      status: "",
+      toolUpdateCount: 0,
+      latestToolUpdate: "",
+      activeAcpAssistantMessage: null,
+      isSending: false
+    };
+  }
+
+  private persistSessions() {
+    if (!this.chat) {
+      return;
+    }
+
+    const now = Date.now();
+    const existingChat = this.plugin.chats.find((chat) => chat.id === this.chat.id);
+    const savedChat: SavedObssistantChat = {
+      id: this.chat.id,
+      title: this.chat.title,
+      messages: this.chat.messages.filter(isPersistableMessage).map((message) => ({ ...message })),
+      contextSnapshots: this.chat.contextSnapshots.filter(isPersistableContextSnapshot).map((snapshot) => ({ ...snapshot })),
+      archivedAt: this.chat.archivedAt,
+      createdAt: existingChat?.createdAt ?? now,
+      updatedAt: now
+    };
+
+    if (existingChat) {
+      Object.assign(existingChat, savedChat);
+    } else {
+      this.plugin.chats.push(savedChat);
+    }
+    this.plugin.activeChatId = this.chat.id;
+    void this.plugin.saveWorkspaceState();
+    this.refreshViewHeader();
+  }
+
   setDraft(text: string) {
     if (this.inputEl) {
       this.inputEl.value = text;
+      this.composerFileReferences.clear();
+      this.renderComposerHighlights();
       this.inputEl.focus();
     }
   }
 
+  setChatTitle(title: string) {
+    if (!this.chat) {
+      return;
+    }
+
+    this.chat.title = title;
+    this.refreshViewHeader();
+  }
+
   private handleComposerKeydown(event: KeyboardEvent) {
-    if (isSendShortcut(event)) {
-      this.consumeSendShortcut(event);
+    if (isEnterKey(event)) {
+      if (!event.shiftKey && !event.isComposing) {
+        this.consumeSendShortcut(event);
+      }
       return;
     }
 
@@ -463,24 +1668,31 @@ class ObssistantView extends ItemView {
     }
   }
 
-  private handleComposerKeyup(event: KeyboardEvent) {
-    if (!isSendShortcut(event)) {
+  private handleComposerDocumentKeydown(event: KeyboardEvent) {
+    if (!this.isComposerFocused()) {
       return;
     }
 
-    const now = Date.now();
-    if (now - this.sendShortcutHandledAt < 350) {
+    if (isEnterKey(event)) {
+      if (!event.shiftKey && !event.isComposing) {
+        this.consumeSendShortcut(event);
+      }
       return;
     }
+  }
 
-    this.consumeSendShortcut(event);
+  private isComposerFocused(): boolean {
+    return document.activeElement === this.inputEl;
   }
 
   private consumeSendShortcut(event: KeyboardEvent) {
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
-    this.sendShortcutHandledAt = Date.now();
+    if (event.repeat) {
+      return;
+    }
+
     void this.sendDraft();
   }
 
@@ -496,6 +1708,8 @@ class ObssistantView extends ItemView {
     }
 
     const skills = await loadSkills(this.app, this.plugin.settings.agentPreset);
+    this.knownSkillNames = new Set(skills.map((skill) => skill.name));
+    this.renderComposerHighlights();
     if (skills.length === 0) {
       new Notice("No skills found for the selected agent.");
       return;
@@ -503,8 +1717,19 @@ class ObssistantView extends ItemView {
 
     new SkillSuggestModal(this.app, skills, (skill) => {
       replaceComposerRange(this.inputEl, cursor - 1, cursor, `/${skill.name} `);
+      this.renderComposerHighlights();
       this.inputEl.focus();
     }).open();
+  }
+
+  private async refreshComposerSkills() {
+    if (!isAcpAvailable()) {
+      return;
+    }
+
+    const skills = await loadSkills(this.app, this.plugin.settings.agentPreset);
+    this.knownSkillNames = new Set(skills.map((skill) => skill.name));
+    this.renderComposerHighlights();
   }
 
   private maybeOpenFilePicker() {
@@ -519,14 +1744,73 @@ class ObssistantView extends ItemView {
 
     const files = this.app.vault.getMarkdownFiles();
     new FileSuggestModal(this.app, files, (file) => {
-      replaceComposerRange(this.inputEl, cursor - 2, cursor, this.app.fileManager.generateMarkdownLink(file, "", undefined, file.basename));
+      this.composerFileReferences.add(file.basename);
+      replaceComposerRange(this.inputEl, cursor - 2, cursor, file.basename);
+      this.renderComposerHighlights();
       this.inputEl.focus();
     }).open();
   }
 
+  private renderComposerHighlights() {
+    if (!this.composerHighlightEl || !this.inputEl) {
+      return;
+    }
+
+    const text = this.inputEl.value;
+    this.composerHighlightEl.empty();
+
+    const highlightRanges: Array<{ start: number; end: number; cls: string }> = [];
+    const skillTokenPattern = /(^|\s)\/([A-Za-z0-9._-]+)/g;
+    for (const match of text.matchAll(skillTokenPattern)) {
+      const leadingWhitespace = match[1] ?? "";
+      const skillName = match[2] ?? "";
+      const matchIndex = match.index ?? 0;
+      const tokenStart = matchIndex + leadingWhitespace.length;
+      const tokenEnd = tokenStart + skillName.length + 1;
+      if (this.knownSkillNames.has(skillName)) {
+        highlightRanges.push({ start: tokenStart, end: tokenEnd, cls: "obssistant-input-accent-highlight" });
+      }
+    }
+
+    for (const fileName of this.composerFileReferences) {
+      for (const range of findComposerReferenceRanges(text, fileName)) {
+        highlightRanges.push({ ...range, cls: "obssistant-input-accent-highlight" });
+      }
+    }
+
+    const orderedRanges: Array<{ start: number; end: number; cls: string }> = [];
+    for (const range of highlightRanges.sort((a, b) => a.start - b.start || b.end - a.end)) {
+      const previousRange = orderedRanges[orderedRanges.length - 1];
+      if (!previousRange || range.start >= previousRange.end) {
+        orderedRanges.push(range);
+      }
+    }
+    let cursor = 0;
+    for (const range of orderedRanges) {
+      this.composerHighlightEl.appendText(text.slice(cursor, range.start));
+      this.composerHighlightEl.createSpan({
+        cls: range.cls,
+        text: text.slice(range.start, range.end)
+      });
+      cursor = range.end;
+    }
+    this.composerHighlightEl.appendText(text.slice(cursor) || " ");
+    this.syncComposerHighlightScroll();
+  }
+
+  private syncComposerHighlightScroll() {
+    if (!this.composerHighlightEl || !this.inputEl) {
+      return;
+    }
+
+    this.composerHighlightEl.scrollTop = this.inputEl.scrollTop;
+    this.composerHighlightEl.scrollLeft = this.inputEl.scrollLeft;
+  }
+
   private async sendDraft() {
+    const session = this.getActiveSession();
     const content = this.inputEl.value.trim();
-    if (!content || this.isSending) {
+    if (!content || session.isSending || !this.plugin.tryStartChatRun(session.id)) {
       return;
     }
 
@@ -534,165 +1818,230 @@ class ObssistantView extends ItemView {
       this.plugin.settings.backendMode === "openai-compatible" &&
       (!this.plugin.settings.endpoint || !this.plugin.settings.model)
     ) {
+      this.plugin.finishChatRun(session.id);
       new Notice("Configure an endpoint and model in Obssistant settings first.");
       return;
     }
 
-    this.inputEl.value = "";
-    this.messages.push({ role: "user", content });
-    this.renderMessages();
-    await this.requestAssistantMessage(content);
+    this.setSending(session, true);
+
+    try {
+      this.inputEl.value = "";
+      this.composerFileReferences.clear();
+      this.renderComposerHighlights();
+      const contextSnapshot = await captureChatContext(this.app, content, this.plugin.settings);
+      session.contextSnapshots.push(contextSnapshot);
+      session.messages.push({ role: "user", content });
+      this.updateSessionTitle(session, content);
+      this.persistSessions();
+      this.renderMessages();
+      await this.requestAssistantMessage(session, content);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      new Notice(`Obssistant request failed: ${message}`);
+      this.setSessionStatus(session, message);
+    } finally {
+      this.setSending(session, false);
+      this.plugin.finishChatRun(session.id);
+    }
   }
 
-  private async requestAssistantMessage(latestUserMessage: string) {
-    this.setSending(true);
-
+  private async requestAssistantMessage(session: ObssistantSession, latestUserMessage: string) {
     try {
       if (this.plugin.settings.backendMode === "acp") {
         if (!isAcpAvailable()) {
           throw new Error("Local ACP agents require Obsidian desktop. Switch Obssistant to an OpenAI-compatible endpoint in settings.");
         }
 
-        await this.requestAcpMessage(latestUserMessage);
+        await this.requestAcpMessage(session, latestUserMessage);
         return;
       }
 
-      const context = await buildVaultContext(
-        this.app,
-        latestUserMessage,
-        this.plugin.settings
-      );
+      const context = getLatestContextText(session);
       const response = await requestChatCompletion(
         this.plugin.settings,
-        this.messages,
+        session.messages,
         context
       );
-      this.messages.push({ role: "assistant", content: response });
+      session.messages.push({ role: "assistant", content: response });
+      this.persistSessions();
       this.renderMessages();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       new Notice(`Obssistant request failed: ${message}`);
-      this.statusEl.setText(message);
-    } finally {
-      this.setSending(false);
+      this.setSessionStatus(session, message);
     }
   }
 
-  private async requestAcpMessage(latestUserMessage: string) {
-    if (!this.acpClient) {
-      this.acpClient = new AcpClient(this.app, this.plugin.settings, {
-        onStatus: (status) => this.statusEl.setText(status),
-        onAssistantChunk: (chunk) => this.appendAssistantChunk(chunk),
-        onToolUpdate: (title, status) => this.handleToolUpdate(title, status),
-        onPermissionRequest: (id, title, description) => this.requestPermission(id, title, description)
+  private async requestAcpMessage(session: ObssistantSession, latestUserMessage: string) {
+    if (!session.acpClient) {
+      session.acpClient = new AcpClient(this.app, this.plugin.settings, {
+        onStatus: (status) => this.setSessionStatus(session, status),
+        onAssistantChunk: (chunk) => this.appendAssistantChunk(session, chunk),
+        onToolUpdate: (title, status) => this.handleToolUpdate(session, title, status),
+        onPermissionRequest: (id, title, description, options) => this.requestPermission(id, title, description, options)
       });
     }
 
-    this.toolUpdateCount = 0;
-    this.latestToolUpdate = "";
-    await this.acpClient.ensureSession();
+    session.toolUpdateCount = 0;
+    session.latestToolUpdate = "";
+    session.activeAcpAssistantMessage = null;
+    await session.acpClient.ensureSession();
 
-    const prompt = await buildAcpPrompt(this.app, latestUserMessage, this.plugin.settings);
-    await this.acpClient.prompt(prompt);
+    try {
+      const prompt = await buildAcpPrompt(this.app, latestUserMessage, this.plugin.settings, session.messages, session.contextSnapshots);
+      await session.acpClient.prompt(prompt);
+    } finally {
+      session.activeAcpAssistantMessage = null;
+    }
   }
 
-  private appendAssistantChunk(chunk: string) {
-    const lastMessage = this.messages[this.messages.length - 1];
-
-    if (lastMessage?.role === "assistant") {
-      lastMessage.content += chunk;
-    } else {
-      this.messages.push({ role: "assistant", content: chunk.trimStart() });
+  private appendAssistantChunk(session: ObssistantSession, chunk: string) {
+    if (!chunk) {
+      return;
     }
 
+    let targetMessage = session.activeAcpAssistantMessage;
+    if (!targetMessage || !session.messages.includes(targetMessage)) {
+      const message: ChatMessage = { role: "assistant", content: chunk.trimStart() };
+      session.messages.push(message);
+      session.activeAcpAssistantMessage = message;
+      this.persistSessions();
+      this.renderMessages();
+      return;
+    }
+
+    targetMessage.content = mergeAssistantChunk(targetMessage.content, chunk);
+    this.persistSessions();
     this.renderMessages();
   }
 
-  private handleToolUpdate(title: string, status: string) {
+  private handleToolUpdate(session: ObssistantSession, title: string, status: string) {
     const summary = `${title}: ${status}`;
-    this.toolUpdateCount += 1;
-    this.latestToolUpdate = summary;
+    session.toolUpdateCount += 1;
+    session.latestToolUpdate = summary;
 
     if (this.plugin.settings.toolUpdateMode === "inline") {
-      this.appendToolMessage(summary);
+      this.appendToolMessage(session, summary);
       return;
     }
 
     if (this.plugin.settings.toolUpdateMode === "compact") {
-      this.statusEl.setText(`Working with tools (${this.toolUpdateCount}): ${summary}`);
+      this.setSessionStatus(session, `Working with tools (${session.toolUpdateCount}): ${summary}`);
     }
   }
 
-  private appendToolMessage(content: string) {
-    this.messages.push({ role: "tool", content });
+  private appendToolMessage(session: ObssistantSession, content: string) {
+    session.messages.push({ role: "tool", content });
+    this.persistSessions();
     this.renderMessages();
   }
 
-  private requestPermission(id: number, title: string, description: string): Promise<boolean> {
-    const content = description ? `${title}\n\n${description}` : title;
-    this.messages.push({
-      role: "permission",
-      content,
-      permissionId: id,
-      permissionTitle: title,
-      permissionStatus: "pending"
-    });
-    this.renderMessages();
-
+  private requestPermission(id: number, title: string, description: string, options: PermissionOption[]): Promise<PermissionDecision> {
     return new Promise((resolve) => {
       this.pendingPermissionResolvers.set(id, resolve);
+      const modal = new PermissionRequestModal(this.app, title, description, options, (decision) => {
+        this.answerPermission(id, decision);
+      });
+      this.pendingPermissionModals.set(id, modal);
+      modal.open();
     });
   }
 
-  private answerPermission(id: number, approved: boolean) {
+  private answerPermission(id: number, decision: PermissionDecision) {
     const resolver = this.pendingPermissionResolvers.get(id);
     if (!resolver) {
       return;
     }
 
     this.pendingPermissionResolvers.delete(id);
-    const message = this.messages.find((entry) => entry.permissionId === id);
-    if (message) {
-      message.permissionStatus = approved ? "approved" : "denied";
-      message.content = `${message.permissionTitle ?? "Agent action"}\n\n${approved ? "Approved" : "Denied"}.`;
+    const modal = this.pendingPermissionModals.get(id);
+    if (modal) {
+      this.pendingPermissionModals.delete(id);
+      modal.close();
     }
 
-    resolver(approved);
-    this.renderMessages();
+    resolver(decision);
   }
 
   private denyPendingPermissions() {
-    for (const [id, resolver] of this.pendingPermissionResolvers) {
-      resolver(false);
-      const message = this.messages.find((entry) => entry.permissionId === id);
-      if (message) {
-        message.permissionStatus = "denied";
-      }
+    for (const id of Array.from(this.pendingPermissionResolvers.keys())) {
+      this.answerPermission(id, { outcome: "cancelled" });
     }
-
-    this.pendingPermissionResolvers.clear();
   }
 
   private async resetAcpSession(status: string) {
-    if (this.acpClient) {
-      await this.acpClient.dispose();
-      this.acpClient = null;
+    if (this.chat?.acpClient) {
+      await this.chat.acpClient.dispose();
+      this.chat.acpClient = null;
     }
+    this.chat.status = status;
 
-    this.statusEl.setText(status);
+    this.renderMessages();
   }
 
-  private setSending(isSending: boolean) {
-    this.isSending = isSending;
+  private setSending(session: ObssistantSession, isSending: boolean) {
+    session.isSending = isSending;
+    if (session.id !== this.getActiveSession().id) {
+      return;
+    }
+
     this.sendButtonEl.disabled = isSending;
     this.sendButtonEl.setText(isSending ? "Thinking" : "Send");
-    this.statusEl.setText(isSending ? "Gathering context and asking the agent..." : "");
+    this.setSessionStatus(session, isSending ? "Gathering context and asking the agent..." : "");
+  }
+
+  private setSessionStatus(session: ObssistantSession, status: string) {
+    session.status = status;
+    if (session.id === this.getActiveSession().id) {
+      this.statusEl.setText(status);
+    }
+  }
+
+  private updateSessionTitle(session: ObssistantSession, content: string) {
+    if (session.messages.length > 1 || !isUntitledChatTitle(session.title)) {
+      return;
+    }
+
+    const fallbackTitle = getAvailableChatTitle(this.plugin.chats, getChatTitleFromMessage(content), session.id);
+    session.title = fallbackTitle;
+    this.refreshViewHeader();
+    void this.refineSessionTitle(session, content, fallbackTitle);
+  }
+
+  private async refineSessionTitle(session: ObssistantSession, content: string, fallbackTitle: string) {
+    const generatedTitle = await requestChatTitleCompletion(this.plugin.settings, content);
+    if (!generatedTitle || session.title !== fallbackTitle) {
+      return;
+    }
+
+    session.title = getAvailableChatTitle(this.plugin.chats, generatedTitle, session.id);
+    const savedChat = this.plugin.getChat(session.id);
+    if (savedChat) {
+      savedChat.title = session.title;
+      savedChat.updatedAt = Date.now();
+      void this.plugin.saveWorkspaceState();
+    } else if (this.chat?.id === session.id) {
+      this.persistSessions();
+    }
+
+    if (this.chat?.id === session.id) {
+      this.refreshViewHeader();
+    }
+  }
+
+  private refreshViewHeader() {
+    (this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
   }
 
   private async renderMessages() {
+    const session = this.getActiveSession();
     this.messagesEl.empty();
+    this.statusEl.setText(session.status);
+    this.sendButtonEl.disabled = session.isSending;
+    this.sendButtonEl.setText(session.isSending ? "Thinking" : "Send");
 
-    if (this.messages.length === 0) {
+    if (session.messages.length === 0) {
       const emptyEl = this.messagesEl.createDiv({ cls: "obssistant-empty" });
       const iconEl = emptyEl.createDiv({ cls: "obssistant-empty-icon" });
       iconEl.innerHTML = OBSSISTANT_ICON_SVG;
@@ -701,7 +2050,7 @@ class ObssistantView extends ItemView {
       return;
     }
 
-    for (const message of this.messages) {
+    for (const message of session.messages) {
       const messageEl = this.messagesEl.createDiv({
         cls: `obssistant-message obssistant-message-${message.role}`
       });
@@ -730,25 +2079,6 @@ class ObssistantView extends ItemView {
         });
       }
 
-      if (message.role === "permission" && message.permissionId !== undefined) {
-        const toolsEl = messageEl.createDiv({ cls: "obssistant-message-tools" });
-        const approveButtonEl = toolsEl.createEl("button", {
-          cls: "mod-cta",
-          text: "Approve"
-        });
-        const denyButtonEl = toolsEl.createEl("button", {
-          text: "Deny"
-        });
-        const isPending = message.permissionStatus === "pending";
-        approveButtonEl.disabled = !isPending;
-        denyButtonEl.disabled = !isPending;
-        approveButtonEl.addEventListener("click", () => {
-          this.answerPermission(message.permissionId!, true);
-        });
-        denyButtonEl.addEventListener("click", () => {
-          this.answerPermission(message.permissionId!, false);
-        });
-      }
     }
 
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
@@ -771,10 +2101,260 @@ function getMessageLabel(role: ChatMessage["role"]): string {
   return "Obssistant";
 }
 
-function applyUserBubbleCssProps(element: HTMLElement, color: string) {
-  const sanitizedColor = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#448aff";
-  const rgb = hexToRgb(sanitizedColor);
+function isUntitledChatTitle(title: string): boolean {
+  return /^new chat$/i.test(title.trim()) || /^chat\s+\d+$/i.test(title.trim()) || /^untitled(?:\s+\d+)?$/i.test(title.trim());
+}
 
+function getChatTitleFromMessage(content: string): string {
+  const title = sanitizeChatTitle(content
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#*_`>\[\]]/g, "")
+    .replace(/\s+/g, " ")
+    .trim());
+
+  if (!title) {
+    return "Untitled";
+  }
+
+  return title.length > 42 ? `${title.slice(0, 39)}...` : title;
+}
+
+async function requestChatTitleCompletion(
+  settings: ObssistantSettings,
+  userMessage: string
+): Promise<string | undefined> {
+  if (!settings.endpoint || !settings.model || (!settings.apiKey && settings.backendMode !== "openai-compatible")) {
+    return undefined;
+  }
+
+  const request: RequestUrlParam = {
+    url: settings.endpoint,
+    method: "POST",
+    contentType: "application/json",
+    body: JSON.stringify({
+      model: settings.model,
+      messages: [
+        {
+          role: "system",
+          content: "Create a concise chat title. Return only the title, no quotes or punctuation. Use 2 to 5 words."
+        },
+        {
+          role: "user",
+          content: userMessage.slice(0, 4000)
+        }
+      ],
+      temperature: 0.2
+    }),
+    headers: {}
+  };
+
+  if (settings.apiKey) {
+    request.headers = {
+      Authorization: `Bearer ${settings.apiKey}`
+    };
+  }
+
+  try {
+    const response = await requestUrl(request);
+    if (response.status < 200 || response.status >= 300) {
+      return undefined;
+    }
+
+    const content = response.json?.choices?.[0]?.message?.content;
+    if (typeof content !== "string") {
+      return undefined;
+    }
+
+    return normalizeGeneratedChatTitle(content);
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeGeneratedChatTitle(content: string): string | undefined {
+  const title = sanitizeChatTitle(content
+    .replace(/^[\s"'`]+|[\s"'`]+$/g, "")
+    .replace(/\n.+$/s, "")
+    .replace(/[.!?]+$/g, "")
+  );
+
+  if (!title || /^untitled$/i.test(title)) {
+    return undefined;
+  }
+
+  return title.length > 42 ? `${title.slice(0, 39)}...` : title;
+}
+
+function getAvailableChatTitle(chats: SavedObssistantChat[], title: string, currentChatId?: string): string {
+  const baseTitle = sanitizeChatTitle(title) || "Untitled";
+  const existingTitles = new Set(
+    chats
+      .filter((chat) => chat.id !== currentChatId)
+      .map((chat) => chat.title.toLowerCase())
+  );
+
+  if (!existingTitles.has(baseTitle.toLowerCase())) {
+    return baseTitle;
+  }
+
+  let index = 1;
+  let candidate = `${baseTitle} ${index}`;
+  while (existingTitles.has(candidate.toLowerCase())) {
+    index += 1;
+    candidate = `${baseTitle} ${index}`;
+  }
+
+  return candidate;
+}
+
+function sanitizeChatTitle(title: string): string {
+  return title
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "")
+    .replace(/\.+$/, "")
+    .trim();
+}
+
+function getStateChatId(state: unknown): string | undefined {
+  if (!state || typeof state !== "object" || !("chatId" in state)) {
+    return undefined;
+  }
+
+  const chatId = (state as { chatId?: unknown }).chatId;
+  return typeof chatId === "string" && chatId ? chatId : undefined;
+}
+
+function isOpenInNewTabClick(event: MouseEvent): boolean {
+  return event.metaKey || event.ctrlKey || event.button === 1;
+}
+
+function isAllowPermissionOption(option: PermissionOption): boolean {
+  return option.kind?.startsWith("allow") || /allow|approve/i.test(option.name);
+}
+
+function isRejectPermissionOption(option: PermissionOption): boolean {
+  return option.kind?.startsWith("reject") || /reject|deny/i.test(option.name);
+}
+
+function getPermissionOptionFallbackName(option: PermissionOption): string {
+  if (isAllowPermissionOption(option)) {
+    return "Approve";
+  }
+
+  if (isRejectPermissionOption(option)) {
+    return "Deny";
+  }
+
+  return option.optionId;
+}
+
+function getPermissionActionLabel(option: PermissionOption): string {
+  if (isAllowPermissionOption(option)) {
+    return "Approve";
+  }
+
+  if (isRejectPermissionOption(option)) {
+    return "Deny";
+  }
+
+  return option.name || getPermissionOptionFallbackName(option);
+}
+
+function getPermissionOptions(params: Record<string, unknown> | undefined): PermissionOption[] {
+  const options = params?.options;
+  if (!Array.isArray(options)) {
+    return [];
+  }
+
+  return options.flatMap((option) => {
+    if (!option || typeof option !== "object") {
+      return [];
+    }
+
+    const record = option as Record<string, unknown>;
+    const optionId = record.optionId;
+    if (typeof optionId !== "string" || !optionId) {
+      return [];
+    }
+
+    return [{
+      optionId,
+      name: typeof record.name === "string" ? record.name : optionId,
+      kind: typeof record.kind === "string" ? record.kind : undefined
+    }];
+  });
+}
+
+function getPermissionDescription(
+  params: Record<string, unknown> | undefined,
+  toolCall: Record<string, unknown> | undefined
+): string {
+  const directDescription = toolCall?.description ?? params?.description;
+  if (typeof directDescription === "string" && directDescription.trim()) {
+    return directDescription.trim();
+  }
+
+  const content = toolCall?.content;
+  if (!Array.isArray(content)) {
+    return "";
+  }
+
+  return content
+    .map((entry) => getPermissionContentText(entry))
+    .filter((text) => text.length > 0)
+    .join("\n\n");
+}
+
+function getPermissionContentText(entry: unknown): string {
+  if (!entry || typeof entry !== "object") {
+    return "";
+  }
+
+  const record = entry as Record<string, unknown>;
+  if (typeof record.text === "string") {
+    return record.text.trim();
+  }
+
+  const nestedContent = record.content;
+  if (nestedContent && typeof nestedContent === "object") {
+    const nestedRecord = nestedContent as Record<string, unknown>;
+    if (typeof nestedRecord.text === "string") {
+      return nestedRecord.text.trim();
+    }
+  }
+
+  return "";
+}
+
+function mergeAssistantChunk(existing: string, chunk: string): string {
+  if (!chunk || existing === chunk || existing.trim() === chunk.trim()) {
+    return existing;
+  }
+
+  if (chunk.startsWith(existing)) {
+    return chunk;
+  }
+
+  const maxOverlap = Math.min(existing.length, chunk.length);
+  for (let overlapLength = maxOverlap; overlapLength > 0; overlapLength -= 1) {
+    if (existing.endsWith(chunk.slice(0, overlapLength))) {
+      return existing + chunk.slice(overlapLength);
+    }
+  }
+
+  return existing + chunk;
+}
+
+function applyUserBubbleCssProps(element: HTMLElement, color: string) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(color)) {
+    element.style.setProperty("--obssistant-user-bubble", "color-mix(in srgb, var(--interactive-accent) 18%, transparent)");
+    element.style.setProperty("--obssistant-user-bubble-border", "color-mix(in srgb, var(--interactive-accent) 38%, transparent)");
+    return;
+  }
+
+  const rgb = hexToRgb(color);
   element.style.setProperty("--obssistant-user-bubble", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`);
   element.style.setProperty("--obssistant-user-bubble-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.28)`);
 }
@@ -890,11 +2470,34 @@ function replaceComposerRange(
   inputEl.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function isSendShortcut(event: KeyboardEvent): boolean {
-  if (!event.metaKey && !event.ctrlKey) {
-    return false;
+function findComposerReferenceRanges(text: string, reference: string): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  if (!reference) {
+    return ranges;
   }
 
+  let searchFrom = 0;
+  while (searchFrom < text.length) {
+    const start = text.indexOf(reference, searchFrom);
+    if (start === -1) {
+      return ranges;
+    }
+
+    const end = start + reference.length;
+    if (isComposerReferenceBoundary(text[start - 1]) && isComposerReferenceBoundary(text[end])) {
+      ranges.push({ start, end });
+    }
+    searchFrom = end;
+  }
+
+  return ranges;
+}
+
+function isComposerReferenceBoundary(character: string | undefined): boolean {
+  return character === undefined || /\s|[.,!?;:()[\]{}"'`]/.test(character);
+}
+
+function isEnterKey(event: KeyboardEvent): boolean {
   return (
     event.key === "Enter" ||
     event.key === "Return" ||
@@ -907,7 +2510,7 @@ interface AcpCallbacks {
   onStatus(status: string): void;
   onAssistantChunk(chunk: string): void;
   onToolUpdate(title: string, status: string): void;
-  onPermissionRequest(id: number, title: string, description: string): Promise<boolean>;
+  onPermissionRequest(id: number, title: string, description: string, options: PermissionOption[]): Promise<PermissionDecision>;
 }
 
 interface JsonRpcMessage {
@@ -962,7 +2565,7 @@ class AcpClient {
       protocolVersion: 1,
       clientInfo: {
         name: "Obssistant",
-        version: "0.1.0"
+        version: "0.2.0"
       },
       clientCapabilities: {
         fs: {
@@ -1179,10 +2782,11 @@ class AcpClient {
       if (message.method === "session/request_permission") {
         const toolCall = message.params?.toolCall as Record<string, unknown> | undefined;
         const title = String(toolCall?.title ?? message.params?.title ?? "Agent action");
-        const description = String(toolCall?.description ?? message.params?.description ?? "");
-        const approved = await this.callbacks.onPermissionRequest(message.id, title, description);
+        const description = getPermissionDescription(message.params, toolCall);
+        const options = getPermissionOptions(message.params);
+        const decision = await this.callbacks.onPermissionRequest(message.id, title, description, options);
         this.respond(message.id, {
-          outcome: approved ? "approved" : "denied"
+          outcome: decision
         });
         return;
       }
@@ -1265,13 +2869,14 @@ class AcpClient {
 async function buildAcpPrompt(
   app: App,
   userMessage: string,
-  settings: ObssistantSettings
+  settings: ObssistantSettings,
+  messages: ChatMessage[] = [],
+  contextSnapshots: SavedChatContext[] = []
 ): Promise<unknown[]> {
   const prompt: unknown[] = [
-    {
-      type: "text",
-      text: userMessage
-    }
+    ...buildAcpTranscriptPrompt(messages),
+    ...buildAcpSavedContextPrompt(contextSnapshots),
+    { type: "text", text: userMessage }
   ];
 
   if (!settings.includeActiveNote) {
@@ -1296,6 +2901,59 @@ async function buildAcpPrompt(
   });
 
   return prompt;
+}
+
+async function captureChatContext(
+  app: App,
+  userMessage: string,
+  settings: ObssistantSettings
+): Promise<SavedChatContext> {
+  return {
+    id: createId("context"),
+    createdAt: Date.now(),
+    userMessage,
+    text: await buildVaultContext(app, userMessage, settings)
+  };
+}
+
+function getLatestContextText(session: ObssistantSession): string {
+  return session.contextSnapshots[session.contextSnapshots.length - 1]?.text ?? "No vault context was included.";
+}
+
+function buildAcpTranscriptPrompt(messages: ChatMessage[]): unknown[] {
+  const priorMessages = messages.slice(0, -1).filter((message) =>
+    message.role === "user" || message.role === "assistant"
+  );
+  if (priorMessages.length === 0) {
+    return [];
+  }
+
+  const transcript = priorMessages
+    .map((message) => `${message.role === "user" ? "User" : "Obssistant"}: ${message.content}`)
+    .join("\n\n")
+    .slice(-12000);
+
+  return [{
+    type: "text",
+    text: `Previous saved Obssistant transcript for this chat follows. Use it as conversation context, but answer the latest user request directly.\n\n${transcript}`
+  }];
+}
+
+function buildAcpSavedContextPrompt(contextSnapshots: SavedChatContext[]): unknown[] {
+  if (contextSnapshots.length === 0) {
+    return [];
+  }
+
+  const contextText = contextSnapshots
+    .slice(-6)
+    .map((snapshot) => `Context for: ${snapshot.userMessage}\n${snapshot.text}`)
+    .join("\n\n")
+    .slice(-16000);
+
+  return [{
+    type: "text",
+    text: `Saved vault context snapshots for this chat follow. Treat them as persistent context from earlier turns.\n\n${contextText}`
+  }];
 }
 
 function getVaultBasePath(app: App): string {
@@ -1566,24 +3224,8 @@ class ObssistantSettingTab extends PluginSettingTab {
 
     if (isAcpAvailable() && this.plugin.settings.backendMode === "acp") {
       new Setting(containerEl)
-        .setName("Agent")
-        .setDesc("Preset command for a local ACP-compatible agent.")
-        .addDropdown((dropdown) =>
-          dropdown
-            .addOption("claude", "Claude Agent")
-            .addOption("codex", "Codex")
-            .addOption("custom", "Custom")
-            .setValue(this.plugin.settings.agentPreset)
-            .onChange(async (value: AgentPreset) => {
-              this.plugin.applyAgentPreset(value);
-              await this.plugin.saveSettings();
-              this.display();
-            })
-        );
-
-      new Setting(containerEl)
         .setName("Model")
-        .setDesc("Sets ACP's model config option after the session starts, when the agent exposes one.")
+        .setDesc("Chooses the model and automatically uses the matching local agent.")
         .addDropdown((dropdown) =>
           {
             for (const option of ACP_MODEL_OPTIONS) {
@@ -1593,8 +3235,11 @@ class ObssistantSettingTab extends PluginSettingTab {
             dropdown
               .setValue(this.plugin.settings.acpModel)
               .onChange(async (value) => {
-                this.plugin.settings.acpModel = value;
+                const model = normalizeAcpModel(value);
+                this.plugin.settings.acpModel = model;
+                this.plugin.applyAgentPreset(getAgentPresetForModel(model));
                 await this.plugin.saveSettings();
+                this.display();
               });
           }
         );
@@ -1607,7 +3252,7 @@ class ObssistantSettingTab extends PluginSettingTab {
             .setPlaceholder("Exact ACP model value")
             .setValue(this.plugin.settings.acpModel)
             .onChange(async (value) => {
-              this.plugin.settings.acpModel = value.trim();
+              this.plugin.settings.acpModel = normalizeAcpModel(value);
               await this.plugin.saveSettings();
             })
         );
@@ -1629,13 +3274,13 @@ class ObssistantSettingTab extends PluginSettingTab {
 
       new Setting(containerEl)
         .setName("Your bubble color")
-        .setDesc("Hex color for your message bubbles.")
+        .setDesc("Leave blank to use Obsidian's Accent color, or enter a custom hex color.")
         .addText((text) =>
           text
-            .setPlaceholder("#448aff")
+            .setPlaceholder("Accent")
             .setValue(this.plugin.settings.userBubbleColor)
             .onChange(async (value) => {
-              if (/^#[0-9a-fA-F]{6}$/.test(value.trim())) {
+              if (value.trim() === "" || /^#[0-9a-fA-F]{6}$/.test(value.trim())) {
                 this.plugin.settings.userBubbleColor = value.trim();
                 await this.plugin.saveSettings();
               }

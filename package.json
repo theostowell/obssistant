@@ -1,6 +1,6 @@
 {
   "name": "obssistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A FOSS natural agent interface for conversations with your Obsidian vault.",
   "main": "main.js",
   "scripts": {
