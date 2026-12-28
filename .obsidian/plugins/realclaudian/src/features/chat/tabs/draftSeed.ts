@@ -1,3 +1,4 @@
+import { isChatOnlyBot } from '@/core/bots/botChat';
 import type { ProjectReader } from '@/core/types';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSeed } from '@/features/chat/tabs/types';
@@ -9,12 +10,12 @@ export function sessionProjectId(runtime: ChatSessionRuntime): string | undefine
 
 /**
  * What New starts from the session the user is in: a draft in that session's live, unarchived project, or a draft
- * with no project. Explicit seeds (a project row's New, Linked content) do not pass through here.
+ * with no project. A chat-only Bot (Grok Bot) has just its Bot Chat, so its chat passes nothing on. Explicit seeds (a project row's New, Linked content) do not pass through here.
  */
 export function inheritedDraftSeed(
   projects: Pick<ProjectReader, 'get'>,
   source: { readonly session: { readonly runtime: ChatSessionRuntime } } | null | undefined,
 ): DraftSeed {
   const project = source ? projects.get(sessionProjectId(source.session.runtime)) : null;
-  return project && !project.isArchived ? { projectId: project.id } : {};
+  return project && !project.isArchived && !isChatOnlyBot(project) ? { projectId: project.id } : {};
 }

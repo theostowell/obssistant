@@ -1,7 +1,7 @@
 import { isValidSessionMetadataId, PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { normalizeProjectMemoryPath } from '@/core/path/ProjectMemoryPath';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
-import type { ProjectRecord } from '@/core/types';
+import type { BotPersona, BotProfileLink, ProjectRecord } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
 
 export type ProjectFileAdapter = Pick<
@@ -20,7 +20,7 @@ const RECORD_SUFFIX = '.json';
 const PROJECT_READ_CONCURRENCY = 8;
 
 /**
- * One JSON file per project (`.claudian/projects/<id>.json`), so synced devices never contend
+ * One JSON file per project (`.obssistant/projects/<id>.json`), so synced devices never contend
  * over a shared last-writer-wins file. Only records this store decoded are ever written.
  */
 export class ProjectStore {
@@ -59,6 +59,12 @@ export class ProjectStore {
       isPinned: record.isPinned,
       isArchived: record.isArchived,
       createdAt: record.createdAt,
+      ...(record.bot ? { bot: {
+        title: record.bot.title,
+        description: record.bot.description,
+        ...(record.bot.profile ? { profile: { providerId: record.bot.profile.providerId, name: record.bot.profile.name } } : {}),
+        ...(record.bot.hidden ? { hidden: true } : {}),
+      } } : {}),
     };
     await this.adapter.writeManagedFile(this.#path(record.id), `${JSON.stringify(persisted, null, 2)}\n`);
   }
@@ -105,5 +111,28 @@ function decodeProjectRecord(value: unknown, expectedId: string): ProjectRecord 
     isPinned: raw.isPinned === true,
     isArchived: raw.isArchived === true,
     createdAt: raw.createdAt,
+    ...decodeBotPersona(raw.bot),
   };
+}
+
+/** A malformed persona drops to a plain project rather than hiding the record. */
+function decodeBotPersona(value: unknown): { bot?: BotPersona } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const raw = value as Record<string, unknown>;
+  return {
+    bot: {
+      title: typeof raw.title === 'string' ? raw.title : '',
+      description: typeof raw.description === 'string' ? raw.description : '',
+      ...decodeBotProfileLink(raw.profile),
+      ...(raw.hidden === true ? { hidden: true } : {}),
+    },
+  };
+}
+
+function decodeBotProfileLink(value: unknown): { profile?: BotProfileLink } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const raw = value as Record<string, unknown>;
+  return typeof raw.providerId === 'string' && raw.providerId && typeof raw.name === 'string' && raw.name
+    ? { profile: { providerId: raw.providerId, name: raw.name } }
+    : {};
 }

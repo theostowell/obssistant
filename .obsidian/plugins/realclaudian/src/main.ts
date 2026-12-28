@@ -18,6 +18,7 @@ import { AgentSkillResources } from './composition/AgentSkillResources';
 import { ClaudianChatFeatureHost, ClaudianFeatureHost } from './composition/ClaudianFeatureHosts';
 import { ClaudianProviderHost } from './composition/ClaudianProviderHost';
 import { ClaudianViews } from './composition/ClaudianViews';
+import { setBotAvatarResourceResolver } from './core/bots/botAvatarImage';
 import { ProviderExecutionLifecycleRegistry } from './core/execution';
 import { StartupProfiler } from './core/performance/StartupProfiler';
 import { terminateAppProcesses } from './core/process/appLifetimeProcesses';
@@ -29,6 +30,9 @@ import type { ProviderId } from './core/providers/types';
 import { LoopbackSessionToolServer } from './core/session-tools/LoopbackSessionToolServer';
 import type { ClaudianSettings } from './core/types';
 import { VIEW_TYPE_CLAUDIAN } from './core/types';
+import { syncProfileBots } from './features/chat/bots/botRoster';
+import { BotSessionWatch } from './features/chat/bots/BotSessionWatch';
+import { BotStatusBoard } from './features/chat/bots/BotStatusBoard';
 import { ClaudianView } from './features/chat/ClaudianView';
 import { ConversationLifecycle } from './features/chat/conversation/ConversationLifecycle';
 import { InactiveSessionArchiver } from './features/chat/conversation/InactiveSessionArchiver';
@@ -52,6 +56,7 @@ import { ZenModeController } from './features/chat/zen/ZenModeController';
 import { createInlineEditCommand } from './features/inline-edit/inlineEditCommand';
 import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSessionOwner';
 import { ClaudianSettingTab } from './features/settings/ClaudianSettings';
+import { t } from './i18n/i18n';
 import { getBuiltInProviderDefaultConfigs } from './providers/defaultProviderConfigs';
 
 // Runs after every import above has evaluated.
@@ -75,6 +80,9 @@ export default class ClaudianPlugin extends Plugin {
   private projects!: ProjectService;
   private providerChatOptions!: ProviderChatOptionsReconciler;
   private inactiveSessionArchiver!: InactiveSessionArchiver;
+  /** Set once loading has built the chat host. */
+  private botSessionWatch: BotSessionWatch | null = null;
+  private botStatus!: BotStatusBoard;
   private conversationLifecycle!: ConversationLifecycle;
   private vaultContentEvents!: VaultContentEvents;
   private settingsTab: ClaudianSettingTab | null = null;
@@ -124,6 +132,7 @@ export default class ClaudianPlugin extends Plugin {
     // workspace `quit` covers a quit whose save task never settles, where the page is never hidden.
     window.addEventListener('pagehide', terminateAppProcesses);
     this.appProcessQuitRef = this.app.workspace.on('quit', () => terminateAppProcesses());
+    setBotAvatarResourceResolver(path => this.app.vault.adapter.getResourcePath(path));
     try {
       this.applicationLoad = StartupProfiler.runAsync('settings-load', () => this.loadApplication());
       try {
@@ -149,7 +158,7 @@ export default class ClaudianPlugin extends Plugin {
       });
       this.vaultContentEvents.register(eventRef => this.registerEvent(eventRef));
 
-      this.addRibbonIcon('bot', 'Open Claudian', () => {
+      this.addRibbonIcon('bot', t('chat.bots.openApp'), () => {
         void this.views.activateView();
       });
 
@@ -176,6 +185,16 @@ export default class ClaudianPlugin extends Plugin {
         revealChat: (leaf, focus) => this.views.activateView(leaf, focus),
       }));
       this.addCommand(this.zenMode.createToggleHistoryCommand());
+      this.addCommand({
+        id: 'set-up-bot',
+        name: t('chat.bots.setup.command'),
+        callback: () => {
+          void (async () => {
+            if (!this.views.getView()) await this.views.activateView();
+            this.views.getView()?.openBotSetup();
+          })();
+        },
+      });
 
       this.addCommand({
         id: 'copy-startup-diagnostics',
@@ -186,7 +205,7 @@ export default class ClaudianPlugin extends Plugin {
         },
       });
 
-      this.settingsTab = new ClaudianSettingTab(this.app, this, this.featureHost);
+      this.settingsTab = new ClaudianSettingTab(this.app, this, this.featureHost, this.chatHost);
       this.addSettingTab(this.settingsTab);
       this.sessionMetadata.scheduleRemainingLoad();
       this.app.workspace.onLayoutReady(() => {
@@ -196,6 +215,19 @@ export default class ClaudianPlugin extends Plugin {
           if (this.isUnloading) return;
           this.sessionInputCleanup = this.storage.cleanupObsoleteSessionInputs(this.lifetime.signal);
         }, 0);
+      });
+      // Hermes sessions changed in other apps (Hermes Desktop) show under their Bots, now and while the plugin runs.
+      this.app.workspace.onLayoutReady(() => {
+        if (this.isUnloading) return;
+        this.botSessionWatch?.refresh();
+        this.botStatus.refresh();
+        // Every Hermes profile, here and on remote machines, gets its Bot; hidden only when Hermes hides it.
+        void syncProfileBots(this.chatHost)
+          .then(() => {
+            this.chatViews.notifyConversationListChanged();
+            for (const view of this.views.getAllViews()) view.landOnBot();
+          })
+          .catch(() => undefined);
       });
       // Started early so the first provider launch rarely waits for the shell.
       this.app.workspace.onLayoutReady(() => { void resolveLoginShellPath(); });
@@ -214,8 +246,14 @@ export default class ClaudianPlugin extends Plugin {
     return this.lifetime.signal.aborted;
   }
 
+  /** Turned on by the user: show the chat, which offers the setup in a new vault. */
+  onUserEnable(): void {
+    void this.views.activateView();
+  }
+
   onunload(): void {
     this.lifetime.abort();
+    setBotAvatarResourceResolver(null);
     window.removeEventListener('pagehide', terminateAppProcesses);
     if (this.appProcessQuitRef) this.app.workspace.offref(this.appProcessQuitRef);
     this.appProcessQuitRef = null;
@@ -307,6 +345,12 @@ export default class ClaudianPlugin extends Plugin {
       notifyProviderChatOptionsChanged,
     };
     this.featureHost = new ClaudianFeatureHost(featureDomains);
+    this.botStatus = new BotStatusBoard({
+      providerHost: this.providerHost,
+      projects: domains.projects,
+      getConversationMetadata: id => domains.conversations.getConversationMetadata(id),
+      onChanged: () => this.chatViews.notifyConversationListChanged(),
+    });
     this.sessionRuntimes = new SessionRuntimePool({
       createRuntime: identity => createChatSessionRuntime(this.chatHost, identity),
       releaseHistory: (id, canRelease) => domains.conversationRepository.releaseHistory(id, canRelease),
@@ -319,8 +363,9 @@ export default class ClaudianPlugin extends Plugin {
         this.app.workspace.trigger(CLAUDIAN_TURN_ENDED_EVENT, { sessionId } satisfies ClaudianTurnEndedEvent);
       },
       onSessionSignal: (sessionId, signal) => {
+        if (signal.type === 'turn-outcome') this.botStatus.noteTurn(sessionId, signal.failure);
         const event = toClaudianWorkspaceEvent(sessionId, signal);
-        this.app.workspace.trigger(event.name, event.payload);
+        if (event) this.app.workspace.trigger(event.name, event.payload);
       },
       onError: () => { new Notice('Session state could not be saved. It remains in memory.'); },
     });
@@ -336,6 +381,7 @@ export default class ClaudianPlugin extends Plugin {
     );
     this.conversationLifecycle = new ConversationLifecycle({
       conversations: domains.conversations,
+      nativeSessions: domains.nativeSessionArchives,
       projects: domains.projects,
       views: this.views,
       sessions: this.sessionRuntimes,
@@ -355,8 +401,15 @@ export default class ClaudianPlugin extends Plugin {
       chatModelSelection: domains.chatModelSelection,
       zenMode: this.zenMode,
       projects: domains.projects,
+      botStatus: this.botStatus,
     });
     this.inactiveSessionArchiver = new InactiveSessionArchiver(this.chatHost);
+    this.botSessionWatch = new BotSessionWatch(this.chatHost);
+    // Bots added, removed or moved to another profile are watched (or no longer watched) at once.
+    domains.projects.onChanged(() => {
+      this.botSessionWatch?.refresh();
+      this.botStatus.refresh();
+    });
   }
 
   /** Synchronously stops admission into domains that loading has built so far; idempotent. */
@@ -365,6 +418,8 @@ export default class ClaudianPlugin extends Plugin {
     this.sessionRuntimes?.beginShutdown();
     this.vaultContentEvents?.dispose();
     this.inactiveSessionArchiver?.dispose();
+    this.botSessionWatch?.dispose();
+    this.botStatus?.dispose();
   }
 
   private async shutdownApplication(): Promise<void> {

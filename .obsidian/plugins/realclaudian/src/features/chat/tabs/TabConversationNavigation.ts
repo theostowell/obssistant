@@ -1,3 +1,4 @@
+import { SINGLE_CONVERSATION_VIEW } from '@/core/obssistant/policy';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import { commitProvisionalTab } from '@/features/chat/tabs/TabLifecycle';
@@ -46,7 +47,7 @@ export class TabConversationNavigation {
     const { preferNewTab = false, activate = true } = options;
     return this.enqueue(sourceTab, isCurrent => this.#openImmediately(
       conversationId,
-      preferNewTab,
+      preferNewTab && !SINGLE_CONVERSATION_VIEW,
       activate,
       sourceTab,
       isCurrent,

@@ -33,7 +33,7 @@ it.each(['persist-failure', 'publish-failure', 'success'])('keeps the translator
   });
   const tab = new ClaudianSettingTab(host.app, createObsidianPlugin(host.app), host);
   const container = document.body.createDiv();
-  tab['renderGeneralTab'](container);
+  tab['renderObssistantGeneralTab'](container);
   const row = within(container).getByRole('combobox', { name: originalLabel }).closest<HTMLElement>('.setting-item')!;
   const input = within(row).getByRole('combobox') as HTMLSelectElement;
   fireEvent.change(input, { target: { value: 'zh-CN' } });

@@ -125,11 +125,11 @@ describe('ProjectService', () => {
     projects.onChanged(changed);
 
     const record = await projects.create({
-      name: 'Q3 Launch: Plan!', instructions: 'Ship it.', memoryPath: '.claudian/projects/q3-launch-plan/MEMORY.md',
+      name: 'Q3 Launch: Plan!', instructions: 'Ship it.', memoryPath: '.obssistant/projects/q3-launch-plan/MEMORY.md',
     });
 
-    expect(record.memoryPath).toBe('.claudian/projects/q3-launch-plan/MEMORY.md');
-    expect(await vault.isFolder('.claudian/projects/q3-launch-plan')).toBe(true);
+    expect(record.memoryPath).toBe('.obssistant/projects/q3-launch-plan/MEMORY.md');
+    expect(await vault.isFolder('.obssistant/projects/q3-launch-plan')).toBe(true);
     expect(await readFile(vault, record.memoryPath)).toBe(`# Q3 Launch: Plan!\n\n${TEMPLATE_SECTIONS}`);
     expect(JSON.parse((await readFile(vault, `${PROJECTS_PATH}/${record.id}.json`))!)).toEqual({
       id: record.id,
@@ -144,8 +144,34 @@ describe('ProjectService', () => {
     expect(projects.list()).toEqual([record]);
     expect(changed).toHaveBeenCalledTimes(1);
     // Only the memory file itself is left behind; the write leaves no temporary sibling.
-    expect([...(await vault.snapshot()).keys()].filter(path => path.startsWith('.claudian/projects/q3-launch-plan/')))
+    expect([...(await vault.snapshot()).keys()].filter(path => path.startsWith('.obssistant/projects/q3-launch-plan/')))
       .toEqual([record.memoryPath]);
+  });
+
+  it('keeps a profile Bot\'s provider profile across reloads and persona edits, with a vault note pointing to it', async () => {
+    const { vault, projects } = await fixture();
+    const record = await projects.create({
+      name: 'Vault Helper', instructions: '', memoryPath: '.obssistant/bots/vault-helper/vault-helper.md',
+      bot: { title: 'Helper', description: 'Helps.', profile: { providerId: 'hermes', name: 'vault-helper' } },
+    });
+
+    expect(await readFile(vault, record.memoryPath)).toContain('Vault Helper is the Hermes profile `vault-helper`');
+    // Hidden from the Bots list; editing the persona keeps it hidden.
+    await projects.setBotHidden(record.id, true);
+    await projects.update(record.id, { name: 'Helper', bot: { title: 'Vault helper', description: 'Helps more.' } });
+
+    const reloaded = await new ProjectStore(vault.files).load();
+    expect(reloaded.records.find(project => project.id === record.id)?.bot).toEqual({
+      title: 'Vault helper', description: 'Helps more.', profile: { providerId: 'hermes', name: 'vault-helper' }, hidden: true,
+    });
+
+    await projects.setBotHidden(record.id, false);
+    expect((await new ProjectStore(vault.files).load()).records.find(project => project.id === record.id)?.bot)
+      .toEqual({ title: 'Vault helper', description: 'Helps more.', profile: { providerId: 'hermes', name: 'vault-helper' } });
+    // Only a Bot can be hidden.
+    const plain = await projects.create({ name: 'Plain', instructions: '', memoryPath: 'Plain/MEMORY.md' });
+    await projects.setBotHidden(plain.id, true);
+    expect(projects.get(plain.id)?.bot).toBeUndefined();
   });
 
   it('creates memory files at custom paths, including nested new folders and the vault root', async () => {
@@ -233,13 +259,13 @@ describe('ProjectService', () => {
   });
 
   it.each([
-    ['renames it within its folder', '.claudian/projects/launch/PLAN.md'],
+    ['renames it within its folder', '.obssistant/projects/launch/PLAN.md'],
     ['moves it into another, new folder', 'Work/Plans/Launch.md'],
     ['moves it into the vault root', '/Launch'],
   ])('%s with its edits and persists the new path', async (_label, memoryPath) => {
     const { vault, projects } = await fixture();
     const record = await projects.create({
-      name: 'Launch', instructions: '', memoryPath: '.claudian/projects/launch/MEMORY.md',
+      name: 'Launch', instructions: '', memoryPath: '.obssistant/projects/launch/MEMORY.md',
     });
     const read = await projects.readMemory(record.id);
     if ('missing' in read) throw new Error('memory file should exist');

@@ -12,7 +12,12 @@ export interface FeatureHostFixtureOptions extends Omit<ProviderHostFixtureOptio
 
 /** Feature-neutral host; chat fixtures add their capabilities over this same set of owners. */
 export async function createFeatureHostFixture({ providerOverrides, overrides, ...options }: FeatureHostFixtureOptions = {}) {
-  const fixture = await createProviderHostFixture({ ...options, overrides: providerOverrides });
+  const fixture = await createProviderHostFixture({
+    ...options,
+    // These suites cover the Sessions surface; Bot-only tests opt back out.
+    settings: { enableSessions: true, ...options.settings },
+    overrides: providerOverrides,
+  });
   const providerHost = fixture.host;
   const agentSkills = new AgentSkillResources(() => []);
   const host: SettingsFeatureHost = {

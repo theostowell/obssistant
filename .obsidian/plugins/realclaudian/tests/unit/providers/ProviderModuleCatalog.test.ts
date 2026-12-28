@@ -18,6 +18,8 @@ describe('built-in ProviderModule catalog', () => {
       'codex',
       'deepseek',
       'grok',
+      'grokbot',
+      'hermes',
       'opencode',
       'pi',
     ]);
@@ -61,6 +63,8 @@ describe('built-in ProviderModule catalog', () => {
       claude: true,
       codex: false,
       grok: false,
+      grokbot: false,
+      hermes: false,
       opencode: false,
       pi: false,
       deepseek: false,
@@ -79,6 +83,8 @@ describe('built-in ProviderModule catalog', () => {
       )).toBe(true);
       const config = getProviderConfig(normalizedSettings, module.id);
       expect(config.enabled).toBe(defaultEnabled[module.id]);
+      // Grok Bots run in the cloud: there is no CLI or process environment to configure.
+      if (module.id === 'grokbot') continue;
       expect(config.cliPath).toEqual(expect.any(String));
       expect(config.environmentHash).toEqual(expect.any(String));
       expect(config.environmentVariables).toEqual(expect.any(String));

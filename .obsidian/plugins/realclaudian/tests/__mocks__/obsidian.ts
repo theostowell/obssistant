@@ -747,7 +747,15 @@ export const setIcon = vi.fn((_element: HTMLElement, _iconId: string) => {});
 export const getIconIds = vi.fn((): string[] => ['lucide-folder', 'lucide-folder-open', 'lucide-rocket', 'lucide-rotate-ccw', 'lucide-star']);
 
 // Notice mock that tracks constructor calls
-export const Notice = vi.fn().mockImplementation(function (_message: string, _timeout?: number) {});
+export const Notice = vi.fn().mockImplementation(function (
+  this: { hide(): void; setMessage(message: string): unknown },
+  _message: string,
+  _timeout?: number,
+) {
+  // Obsidian's Notice can be dismissed or reworded; a timeout of 0 keeps it until hidden.
+  this.hide = () => undefined;
+  this.setMessage = () => this;
+});
 
 // Obsidian 1.13.7 app.js yL delegates to YAML.parse(source, null, {}),
 // with ordinary errors enabled. The installed yaml public-api implementation matches wT.

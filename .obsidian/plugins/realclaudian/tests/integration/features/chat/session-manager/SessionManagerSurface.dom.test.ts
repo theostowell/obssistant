@@ -59,6 +59,7 @@ async function createSurface(active = false) {
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     },
     getActiveTab: () => null,
+    getCurrentBot: () => null,
     isWide: () => true,
     canCreateTab: () => true,
     requestNew,
@@ -289,6 +290,8 @@ describe('projects section', () => {
     const settings = vault
       ? await new ClaudianSettingsStorage(vault.files, DEFAULT_CLAUDIAN_SETTINGS).load()
       : { ...structuredClone(DEFAULT_CLAUDIAN_SETTINGS), enableAutoTitleGeneration: false };
+    // The surface under test is the Sessions list, not the Bot-only default.
+    settings.enableSessions = true;
     const fixture = await createFeatureHostFixture({
       app: new App(), vault, settings, afterPublish: () => surface.invalidate(),
     });
@@ -312,6 +315,7 @@ describe('projects section', () => {
       plugin,
       navigation,
       getActiveTab: () => null,
+      getCurrentBot: () => null,
       isWide: () => wide,
       canCreateTab: () => true,
       requestNew: vi.fn(),

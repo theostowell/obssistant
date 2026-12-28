@@ -10,8 +10,10 @@ body {
 .claudian-settings,
 .claudian-inline-input-container,
 .claudian-inline-menu-layer {
-  --claudian-brand: #D97757;
-  --claudian-brand-rgb: 217, 119, 87;
+  --claudian-brand: #8758ff; /* Obssistant purple */
+  --claudian-brand-rgb: 135, 88, 255;
+  --claudian-obssistant-purple: #8758ff;
+  --claudian-obssistant-purple-rgb: 135, 88, 255;
   --claudian-provider-logo: var(--claudian-brand-claude);
   --claudian-brand-neutral: #fff;
   --claudian-brand-neutral-rgb: 255, 255, 255;

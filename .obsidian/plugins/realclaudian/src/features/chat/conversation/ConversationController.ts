@@ -1,3 +1,5 @@
+import { botAvatar } from '@/core/bots/botAvatarImage';
+import { BOT_CHAT_TITLE, findBotChat, findProfileBot, isBotRecord, isChatOnlyBot } from '@/core/bots/botChat';
 import type { ChatRewindMode, ConversationBranchResult } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
@@ -19,6 +21,7 @@ import type { SubagentManager } from '@/features/chat/rendering/subagents/Subage
 import {
   pickWelcomeGreeting,
   renderWelcomeContent,
+  type WelcomeContent,
 } from '@/features/chat/rendering/WelcomeRenderer';
 import type { ChatState } from '@/features/chat/state/ChatState';
 
@@ -242,6 +245,7 @@ export class ConversationController {
     const current = this.#draftProject;
     if (current.projectId === next.projectId && current.frozen === next.frozen) return;
     this.#draftProject = next;
+    if (current.projectId !== next.projectId) this.refreshWelcome();
     this.deps.onDraftProjectChanged?.();
   }
 
@@ -401,8 +405,29 @@ export class ConversationController {
   // Welcome & Greeting
   // ============================================
 
-  #greeting(): string {
-    return pickWelcomeGreeting(this.deps.plugin.settings.userName?.trim(), new Date(), Math.random());
+  #greeting(): WelcomeContent {
+    const greeting = pickWelcomeGreeting(this.deps.plugin.settings.userName?.trim(), new Date(), Math.random());
+    const { plugin, state } = this.deps;
+    const bot = plugin.projects.get(this.project.projectId);
+    const offerSetup = !findProfileBot(plugin.projects);
+    if (!isBotRecord(bot)) return { greeting, offerSetup };
+    const conversationId = state.currentConversationId;
+    const conversation = conversationId ? plugin.getConversationSummary(conversationId) : null;
+    const isBotChat = conversation
+      ? conversation.title === BOT_CHAT_TITLE
+      : !findBotChat(plugin.getConversationList(), bot.id);
+    return {
+      greeting,
+      bot: { name: bot.name, description: bot.bot.description, isBotChat, isChatOnly: isChatOnlyBot(bot), avatar: botAvatar(bot) },
+      offerSetup,
+    };
+  }
+
+  /** Redraws the empty-session welcome, as when a blank draft is seeded into a Bot after it opened. */
+  refreshWelcome(): void {
+    const welcomeEl = this.deps.getWelcomeEl();
+    if (!welcomeEl || this.deps.state.messages.length > 0) return;
+    renderWelcomeContent(welcomeEl, this.#greeting());
   }
 
   /** Updates welcome element visibility based on message count. */
@@ -425,11 +450,9 @@ export class ConversationController {
     const welcomeEl = this.deps.getWelcomeEl();
     if (!welcomeEl) return;
 
-    // Only add greeting if not already present
-    if (!welcomeEl.querySelector('.claudian-welcome-greeting')) {
-      renderWelcomeContent(welcomeEl, this.#greeting());
-      this.deps.setWelcomeEl(welcomeEl);
-    }
+    // Always redraw: the tab's first welcome is drawn before this controller knows its Bot or the vault's setup state.
+    renderWelcomeContent(welcomeEl, this.#greeting());
+    this.deps.setWelcomeEl(welcomeEl);
 
     this.updateWelcomeVisibility();
   }

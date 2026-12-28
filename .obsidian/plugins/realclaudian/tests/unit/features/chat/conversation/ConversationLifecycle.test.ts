@@ -31,6 +31,7 @@ function createStore(): Mocked<ConversationLifecycleStore> {
   return {
     getConversationList: vi.fn(() => []),
     deleteConversation: vi.fn().mockResolvedValue(undefined),
+    renameConversation: vi.fn().mockResolvedValue(undefined),
     setConversationArchived: vi.fn().mockResolvedValue(undefined),
     setConversationsPlacement: vi.fn().mockResolvedValue(undefined),
     restoreConversations: vi.fn().mockResolvedValue(undefined),

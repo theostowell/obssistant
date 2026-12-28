@@ -37,6 +37,12 @@ async function createHarness(options: {
 
 const viewState = (state: AppTabManagerState) => ({ tabWorkspace: { version: 1, ...state } });
 
+// The upstream tab machinery keeps working with the single-conversation policy off.
+vi.mock('@/core/obssistant/policy', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/obssistant/policy')>(),
+  SINGLE_CONVERSATION_VIEW: false,
+}));
+
 describe('TabWorkspaceLifecycle', () => {
   describe('delivered view state', () => {
     it('keeps a valid delivered plan authoritative until tab identities are admitted', async () => {

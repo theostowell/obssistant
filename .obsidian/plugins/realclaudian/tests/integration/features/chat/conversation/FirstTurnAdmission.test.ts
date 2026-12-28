@@ -3,7 +3,7 @@ import '@/providers';
 // @vitest-environment jsdom
 import { createFixture, deferred, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
-import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 
@@ -115,6 +115,47 @@ describe('FirstTurnAdmission', () => {
     const expected = { providerId: 'claude', selectedModel: 'claude-model', projectId: 'project-1' };
     expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);
     expect(fixture.state.currentConversationId).toBe('project-conversation');
+  });
+
+  it.each([
+    { kind: 'a plugin-only Bot', profile: undefined, title: 'Bot Chat' },
+    // Hermes owns a profile Bot's Bot Chat (its hidden session); a draft is a side session titled as usual.
+    { kind: 'a Hermes profile Bot', profile: { providerId: 'hermes', name: 'obssistant' }, title: 'Side question' },
+  ])('titles the first session of $kind as "$title"', async ({ profile, title }) => {
+    const fixture = (await createFixture());
+    const bot = projectRecord({ id: 'bot', bot: { title: '', description: '', ...(profile ? { profile } : {}) } });
+    const created = conversationRecord('bot-conversation', { projectId: 'bot' });
+    Object.assign(fixture.plugin, {
+      projects: createProjectsFake([bot]),
+      getConversationSummary: (id: string) => (id === created.id ? created : null),
+      getConversationList: () => [created],
+    });
+    fixture.state.currentConversationId = null;
+    fixture.deps.conversationController.seedDraftProject('bot');
+    fixture.plugin.createConversation.mockResolvedValue(created);
+
+    await fixture.controller.sendMessage({ content: 'Side question' });
+
+    await waitForCall(fixture.plugin.renameConversation);
+    expect(fixture.plugin.renameConversation).toHaveBeenCalledWith('bot-conversation', title);
+    expect(fixture.plugin.renameConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the title of a profile Bot\'s empty Bot Chat on its first message', async () => {
+    const fixture = await createFixture();
+    const bot = projectRecord({ id: 'bot', bot: { title: '', description: '', profile: { providerId: 'grokbot', name: 'agent' } } });
+    const chat = conversationRecord('bot-chat', { projectId: 'bot', title: 'Bot Chat' });
+    Object.assign(fixture.plugin, {
+      projects: createProjectsFake([bot]),
+      getConversationSummary: (id: string) => (id === chat.id ? chat : null),
+      getConversationList: () => [chat],
+    });
+    fixture.state.currentConversationId = chat.id;
+
+    await fixture.controller.sendMessage({ content: 'Hello there' });
+
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', content: 'Hello there' });
+    expect(fixture.plugin.renameConversation).not.toHaveBeenCalled();
   });
 
   it('keeps a created zero-message Conversation locked and retries ordinal one', async () => {

@@ -32,7 +32,7 @@ export interface ClaudianInteractionEvent {
 export type ClaudianPendingInteraction = PendingInteractionSnapshot;
 
 /**
- * Experimental API for other plugins, reached as `app.plugins.getPlugin('realclaudian').api`.
+ * Experimental API for other plugins, reached as `app.plugins.getPlugin('obssistant').api`.
  * Its shape may change in minor releases while `version` is 1.
  */
 export interface ClaudianAPI {
@@ -93,10 +93,12 @@ export function createClaudianAPI(
 export function toClaudianWorkspaceEvent(
   sessionId: string,
   signal: SessionSignal,
-): { name: string; payload: ClaudianTurnProgressEvent | ClaudianInteractionEvent } {
+): { name: string; payload: ClaudianTurnProgressEvent | ClaudianInteractionEvent } | null {
   if (signal.type === 'progress') {
     return { name: CLAUDIAN_TURN_PROGRESS_EVENT, payload: { sessionId, ...signal.progress } };
   }
+  // Turn outcomes feed Bot status inside the plugin; turn end is already published as `claudian:turn-ended`.
+  if (signal.type === 'turn-outcome') return null;
   return {
     name: signal.pending ? CLAUDIAN_INTERACTION_REQUESTED_EVENT : CLAUDIAN_INTERACTION_SETTLED_EVENT,
     payload: { sessionId, interactionId: signal.interactionId },

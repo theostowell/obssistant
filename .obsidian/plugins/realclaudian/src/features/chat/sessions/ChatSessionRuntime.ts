@@ -19,7 +19,9 @@ export interface SessionIdentity {
 /** What outside observers hear from the session as it happens; nothing is retained. */
 export type SessionSignal =
   | { readonly type: 'progress'; readonly progress: ResponseProgress }
-  | { readonly type: 'interaction'; readonly interactionId: string; readonly pending: boolean };
+  | { readonly type: 'interaction'; readonly interactionId: string; readonly pending: boolean }
+  /** A turn ended: `failure` is the error it showed, or null when it completed. */
+  | { readonly type: 'turn-outcome'; readonly failure: string | null };
 
 let nextSessionKey = 0;
 

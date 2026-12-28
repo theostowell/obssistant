@@ -40,6 +40,8 @@ export async function createSessionBrowserHost(options: Options = {}) {
         if (record) Object.assign(record, placement);
       }
     }),
+    // The application's conversation store is the host's own rename, as in the plugin.
+    renameConversation: vi.fn((id: string, title: string) => plugin.renameConversation(id, title)),
     restoreConversations: vi.fn(async (ids: readonly string[]) => {
       for (const id of ids) {
         const record = find(id);
@@ -68,8 +70,9 @@ export async function createSessionBrowserHost(options: Options = {}) {
   });
   const overrides = options.host ?? {};
   const hostOptions = { projects, getConversationList, sessionRuntimes: pool, conversationLifecycle: lifecycle };
+  // These suites cover the Sessions surface, so they opt out of the Bot-only default.
   const plugin: ChatFeatureHost = await createChatFeatureHost(overrides.fixture
     ? { ...overrides, ...hostOptions }
-    : { ...overrides, app: overrides.app ?? new App(), ...hostOptions });
+    : { ...overrides, app: overrides.app ?? new App(), ...hostOptions, settings: { enableSessions: true, ...overrides.settings } });
   return { plugin, pool, store, lifecycle, records };
 }

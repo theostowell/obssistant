@@ -74,8 +74,11 @@ export function captureSessionListPosition(container: HTMLElement, sectionScroll
   const pinnedList = list
     .querySelector<HTMLElement>('.claudian-history-section--pinned')
     ?.querySelector<HTMLElement>('.claudian-history-section-items');
+  // The Bots section reuses the project-items markup, so name the Projects section explicitly.
   const projectsList = sectionScrolling
-    ? list.querySelector<HTMLElement>('.claudian-session-project-items')
+    ? list.querySelector<HTMLElement>(
+      '.claudian-history-section--projects:not(.claudian-history-section--bots) > .claudian-session-project-items',
+    )
     : null;
   const recordedVisibleCount = Number(list.dataset.visibleCount);
   return {

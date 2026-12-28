@@ -59,6 +59,8 @@ export const BUILT_IN_COMMANDS: BuiltInCommand[] = [
   },
   {
     name: 'compact',
+    // `/compress` is Hermes' name for it; `rewriteCompactAlias` sends it to the provider as `/compact`.
+    aliases: ['compress'],
     descriptionKey: 'chat.suggestions.builtInDescriptions.compact',
     action: 'compact',
   },
@@ -147,6 +149,16 @@ export function detectBuiltInCommand(
   const args = parsed.rawArguments.trim();
 
   return { command, args };
+}
+
+/**
+ * Providers only know `/compact`, so a leading `/compress` (Hermes' name) is rewritten to it, keeping any focus
+ * instructions after it. Returns null when the input is not `/compress`.
+ */
+export function rewriteCompactAlias(input: string): string | null {
+  const trimmed = input.trim();
+  const match = /^\/compress(?=\s|$)/i.exec(trimmed);
+  return match ? `/compact${trimmed.slice(match[0].length)}` : null;
 }
 
 export interface SideChatCommandMatch {

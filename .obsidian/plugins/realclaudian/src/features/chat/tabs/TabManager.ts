@@ -42,6 +42,7 @@ import type {
   TabManagerCallbacks,
 } from '@/features/chat/tabs/types';
 import { linkedContentExists, ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
+import { t } from '@/i18n/i18n';
 import type { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
 type CreateTabOptions = {
@@ -485,14 +486,20 @@ export class TabManager implements TabManagerInterface {
     });
     let target: AssembledTabRuntime | null = null;
     try {
-      target = await createTabRuntime({
-        plugin: this.plugin, containerEl: this.containerEl, component: this.view,
-        mentionDataProvider: this.mentionDataProvider, initialState: identity, tabId: source.id,
-        conversation: conversation ?? undefined,
-        revealSession: (isCurrent, options) => this.revealTab(source.id, isCurrent, options),
-        ...createTabRuntimeCallbacks(this.runtimeCallbackHost, () => target),
-      });
-      await target.session.runtime.model.hydrate();
+      // Loading a session's history can take seconds; show that at once instead of the old transcript.
+      const endSwitching = conversationId ? showSwitching(source) : () => undefined;
+      try {
+        target = await createTabRuntime({
+          plugin: this.plugin, containerEl: this.containerEl, component: this.view,
+          mentionDataProvider: this.mentionDataProvider, initialState: identity, tabId: source.id,
+          conversation: conversation ?? undefined,
+          revealSession: (isCurrent, options) => this.revealTab(source.id, isCurrent, options),
+          ...createTabRuntimeCallbacks(this.runtimeCallbackHost, () => target),
+        });
+        await target.session.runtime.model.hydrate();
+      } finally {
+        endSwitching();
+      }
       if (!isCurrent() || !this.membership.isTabStateMutable(source)) { await destroyTab(target); return null; }
       if (source.lifecycleState === 'open') target.session.commitAdmission();
       if (source.session.isUserClaimed) target.session.claimUserOwnership();
@@ -980,4 +987,16 @@ export class TabManager implements TabManagerInterface {
 
     throwCollectedErrors(destroyErrors, 'Failed to destroy every tab cleanly');
   }
+}
+
+/** Hides `source`'s transcript behind the loading state until the switch away from it settles. */
+function showSwitching(source: AssembledTabRuntime): () => void {
+  const { messagesEl } = source.dom;
+  const statusEl = messagesEl.createDiv({ cls: 'claudian-tab-hydration claudian-tab-switching' });
+  statusEl.createDiv({ cls: 'claudian-tab-hydration-loading', text: t('chat.sessions.loading') });
+  messagesEl.addClass('is-switching');
+  return () => {
+    statusEl.remove();
+    messagesEl.removeClass('is-switching');
+  };
 }

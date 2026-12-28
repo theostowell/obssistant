@@ -1,10 +1,12 @@
 import { Notice } from 'obsidian';
 
+import { isBotChat } from '@/core/bots/botChat';
 import {
   detectBuiltInCommand,
   detectMainOnlyBuiltInCommand,
   detectSideChatCommand,
   isSideChatCommandSupported,
+  rewriteCompactAlias,
 } from '@/core/commands/builtInCommands';
 import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/execution';
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
@@ -344,6 +346,13 @@ export class InputController {
     return this.steering.claimProviderEcho(nativeUserMessageId, inputId);
   }
 
+  #isBotChat(): boolean {
+    const conversationId = this.deps.state.currentConversationId;
+    if (!conversationId) return false;
+    const conversation = this.deps.plugin.getConversationSummary(conversationId);
+    return isBotChat(conversation, this.deps.plugin.projects.get(conversation?.projectId));
+  }
+
   async #dispatchMessage(
     options?: SendMessageOptions, skipPreparationBarrier = false, onAdmitted?: () => void,
   ): Promise<DispatchResult> {
@@ -397,6 +406,13 @@ export class InputController {
     // Check for built-in commands first (e.g., /new, /clear)
     const builtInCmd = options?.turnRequestOverride ? null : detectBuiltInCommand(content, this.#getActiveProviderId());
     if (builtInCmd && destination !== 'side') {
+      // A Bot Chat is a forever-chat: `/new` there compacts it instead of forking the relationship.
+      if (builtInCmd.command.action === 'clear' && this.#isBotChat()) {
+        if (shouldUseInput) {
+          this.deps.drafts.restore(destination, { content: '', images: composerDraft.images });
+        }
+        return this.#dispatchMessage({ ...options, content: '/compact' }, skipPreparationBarrier, onAdmitted);
+      }
       if (builtInCmd.command.action === 'clear') {
         this.execution.clearDeferredReview();
       } else {
@@ -407,6 +423,15 @@ export class InputController {
       }
       await this.deps.builtInCommands.execute(builtInCmd.command, this.#getActiveCapabilities());
       return 'handled';
+    }
+
+    // `/compress` is Hermes' name for compaction; providers receive it as `/compact`.
+    const compactCommand = options?.turnRequestOverride ? null : rewriteCompactAlias(content);
+    if (compactCommand !== null) {
+      if (shouldUseInput) {
+        this.deps.drafts.restore(destination, { content: '', images: composerDraft.images });
+      }
+      return this.#dispatchMessage({ ...options, content: compactCommand }, skipPreparationBarrier, onAdmitted);
     }
 
     // Reserve busy-main admission order before any hydration can yield.

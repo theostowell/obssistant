@@ -873,3 +873,8 @@ button.claudian-session-link:focus-visible {
   font-size: calc(12 * var(--claudian-font-px));
   color: var(--text-muted);
 }
+
+/* Switching sessions: the old transcript hides behind the loading state until the new one is ready. */
+.claudian-messages.is-switching > :not(.claudian-tab-switching) {
+  display: none;
+}

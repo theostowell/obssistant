@@ -24,6 +24,16 @@ import { SerialQueue } from '@/utils/SerialQueue';
 export const AGENT_SKILLS_ROOT = '.agents/skills';
 export const CLAUDE_SKILLS_ROOT = '.claude/skills';
 export const CLAUDE_COMMANDS_ROOT = '.claude/commands';
+
+/**
+ * The vault folder that holds shared skills: Obssistant's Skills folder setting when set, else `.agents/skills`.
+ * Providers still discover skills at `.agents/skills` and `.claude/skills`, which Obssistant links to it.
+ */
+export function resolveSkillsRoot(settings: { readonly skillsFolder?: string }): string {
+  const folder = (settings.skillsFolder ?? '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return folder || AGENT_SKILLS_ROOT;
+}
+
 const SKILL_FILENAME = 'SKILL.md';
 
 /** `preserve` keeps frontmatter the panel does not edit; `portable` writes only name and description. */

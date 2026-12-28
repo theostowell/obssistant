@@ -1,5 +1,9 @@
+import type { BotRecord } from '@/core/bots/botChat';
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
+import { openBotChat } from '@/features/chat/bots/botActions';
+import { openBotSetup } from '@/features/chat/bots/BotSetupModal';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { BotBar } from '@/features/chat/session-manager/BotBar';
 import { HistoryDropdown } from '@/features/chat/session-manager/HistoryDropdown';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionSidebar } from '@/features/chat/session-manager/SessionSidebar';
@@ -17,6 +21,8 @@ export interface SessionManagerSurfaceDeps {
   plugin: ChatFeatureHost;
   navigation: SessionSurfaceNavigation;
   getActiveTab(): ChatTab | null;
+  /** The Bot the shown session works under (see `botOfProject`), so the bot bar and the list agree on it. */
+  getCurrentBot(): BotRecord | null;
   isWide(): boolean;
   /** Whether another tab fits; null while the view has no tabs. */
   canCreateTab(): boolean | null;
@@ -36,6 +42,7 @@ export class SessionManagerSurface {
   private readonly browser: SessionBrowser;
   private readonly dropdown: HistoryDropdown;
   private readonly sidebar: SessionSidebar;
+  private readonly botBar: BotBar;
 
   /**
    * One archive view serves both presentations: archive chosen in the sidebar
@@ -53,11 +60,25 @@ export class SessionManagerSurface {
   private refreshFrame: ScheduledAnimationFrame | null = null;
 
   constructor(private readonly deps: SessionManagerSurfaceDeps) {
+    const getCurrentBot = (): BotRecord | null => deps.getCurrentBot();
     this.browser = new SessionBrowser({
       plugin: deps.plugin,
       getCurrentConversationId: () => deps.getActiveTab()?.conversationId ?? null,
       getTitleGenerationService: () => deps.getActiveTab()?.services.titleGenerationService ?? null,
       onListChanged: () => this.invalidate(),
+      getCurrentBot,
+    });
+    const { navigation } = deps;
+    const openBot = (bot: BotRecord): Promise<void> => openBotChat(deps.plugin, bot, {
+      onSelectConversation: id => (deps.isWide() ? navigation.openSessionConversation(id) : navigation.openConversation(id)),
+      onStartProjectConversation: id => navigation.startProjectConversation(id),
+    });
+    this.botBar = new BotBar({
+      plugin: deps.plugin,
+      getCurrentBot,
+      openBot,
+      botMenu: bot => this.browser.botMenu(bot),
+      setUpBot: () => openBotSetup(deps.plugin, bot => openBot(bot)),
     });
     const shared = {
       browser: this.browser,
@@ -91,6 +112,12 @@ export class SessionManagerSurface {
   mountSidebar(sidebarEl: HTMLElement): void {
     this.mountedEl ??= sidebarEl;
     this.sidebar.mount(sidebarEl);
+  }
+
+  /** Builds the persistent bot bar at the top of the chat panel. */
+  mountBotBar(parentEl: HTMLElement): void {
+    this.mountedEl ??= parentEl;
+    this.botBar.mount(parentEl);
   }
 
   /** Builds the single-pane history button and its drop-up menu inside `parentEl`. */
@@ -149,6 +176,7 @@ export class SessionManagerSurface {
     this.refreshFrame = null;
     this.mountedEl = null;
     this.browser.dispose();
+    this.botBar.dispose();
     this.sidebar.dispose();
     this.dropdown.dispose();
   }
@@ -175,6 +203,7 @@ export class SessionManagerSurface {
     const frame = scheduleAnimationFrame(() => {
       refreshed = true;
       this.refreshFrame = null;
+      this.botBar.render();
       this.dropdown.refresh();
       this.sidebar.refresh();
     }, mountedEl.ownerDocument.defaultView);

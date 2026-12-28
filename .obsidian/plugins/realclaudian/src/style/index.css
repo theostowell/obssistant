@@ -54,10 +54,14 @@
 @import url("./settings/base.css");
 @import url("./settings/cli-installation.css");
 @import url("./settings/env-snippets.css");
+@import url("./settings/hermes.css");
 @import url("./settings/slash-settings.css");
 @import url("./settings/agent-skills.css");
 @import url("./settings/provider-model-picker.css");
 @import url("./settings/groups.css");
+
+/* Obssistant brand layer */
+@import url("./features/obssistant-brand.css");
 
 /* Accessibility */
 @import url("./accessibility.css");

@@ -29,6 +29,8 @@ export {
   VIEW_TYPE_CLAUDIAN,
 } from './chat';
 export {
+  type BotPersona,
+  type BotProfileLink,
   type ProjectCreateInput,
   ProjectMemoryConflictError,
   type ProjectMemoryContent,

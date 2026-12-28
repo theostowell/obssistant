@@ -80,7 +80,7 @@ async function createSettings(
 it('renders the declarative settings surface and loads real skills only on first activation', async () => {
   const h = await createSettings();
   const [definition] = h.tab.getSettingDefinitions();
-  expect(definition).toMatchObject({ name: 'Claudian', searchable: false });
+  expect(definition).toMatchObject({ name: 'Obssistant', searchable: false });
   expect(h.container.querySelector('.claudian-settings')).not.toBeNull();
   expect(within(h.container).queryByText('Obsolete settings')).toBeNull();
   for (const name of ['general', 'providers', 'skills'] as const) {
@@ -298,4 +298,11 @@ it.each(['success', 'failure'] as const)('retains hidden-command drafts when set
   expect(await h.tab['textEdits'].flush()).toBe(true);
   expect((await h.storage.load()).hiddenCommands).toEqual(['compact', 'review']);
   expect(writes).toBe(phase === 'success' ? 1 : 2);
-});
+});// Claudian's upstream tabs and settings layout keep working with the Obssistant policies off.
+vi.mock('@/core/obssistant/policy', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/obssistant/policy')>(),
+  SINGLE_CONVERSATION_VIEW: false,
+  OBSSISTANT_SETTINGS_LAYOUT: false,
+}));
+
+

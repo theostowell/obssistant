@@ -36,6 +36,8 @@ export interface StreamControllerDeps {
   asyncSubagentHistoryRecovery?: AsyncSubagentHistoryRecovery;
   /** Every main-transcript block change as received; subagent output is not included. */
   onProgress?: (progress: ResponseProgress) => void;
+  /** A turn's terminal error was shown. */
+  onError?: (message: string) => void;
 }
 
 interface StreamingContentSnapshot {
@@ -355,6 +357,7 @@ export class StreamController {
     if (msg && this.deps.state.currentThinkingBlock) await this.finalizeCurrentThinkingBlock(msg);
     await this.appendText(`\n\n${label} ${message}`);
     this.deps.state.recordActivity({ kind: 'error', message });
+    this.deps.onError?.(message);
     if (msg) this.#reportBlock('text', msg, this.deps.state.currentTextContent);
   }
 

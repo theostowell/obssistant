@@ -1,4 +1,17 @@
-node_modules/
-main.js
-*.map
 .DS_Store
+.context/
+
+# Obsidian per-device state for this demo vault
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.obsidian/plugins/*/data.json
+
+# Data that Claudian and its agents write into the vault at runtime
+.claudian/
+.claude/
+.codex/
+
+# Obssistant's settings, sessions and bots, and deleted notes: personal, never published
+.obssistant/
+.trash/

@@ -205,13 +205,14 @@ export function buildTabRuntimeControllers(
         applyProviderUIGating(tab, plugin);
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
-      case 'project': ui.projectChip.refresh(); break;
+      case 'project': ui.refreshProject(); break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':
         promptHistoryNavigation.reset();
         ui.composerDropdown.setBuiltInsEnabled(sideChatController.destination === 'main');
         refreshTabProviderUI(tab);
+        ui.refreshProject();
         ui.promptSuggestion.refresh();
         break;
     }

@@ -1,5 +1,6 @@
 import type { Command, Workspace } from 'obsidian';
 
+import { SINGLE_CONVERSATION_VIEW } from '@/core/obssistant/policy';
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatViewHost } from '@/features/chat/ChatFeatureHost';
 import { t } from '@/i18n/i18n';
@@ -34,7 +35,7 @@ export function createChatTabCommands(deps: ChatTabCommandsDeps): Command[] {
 
   const getCompactTabManager = () => views.getView()?.getCompactTabManager() ?? null;
 
-  return [
+  const commands: Command[] = [
     {
       id: 'new-tab',
       name: t('chat.tabNavigation.commandNew'),
@@ -51,10 +52,21 @@ export function createChatTabCommands(deps: ChatTabCommandsDeps): Command[] {
         const tabManager = getCompactTabManager();
         const activeTab = tabManager?.getActiveTab();
         if (!tabManager || !activeTab || activeTab.state.isStreaming) return false;
-        if (!checking) void tabManager.createNewConversation();
+        if (checking) return true;
+        // Sessions off, New starts a sub-session of the Bot rather than replacing its Bot Chat.
+        const view = views.getView();
+        if (view?.isBotOnly()) void view.startBotSession();
+        else void tabManager.createNewConversation();
         return true;
       },
     },
+  ];
+
+  // One conversation per view: closing, renaming and reopening tabs have nothing to act on.
+  if (SINGLE_CONVERSATION_VIEW) return commands;
+
+  return [
+    ...commands,
     {
       id: 'close-current-tab',
       name: t('chat.tabNavigation.commandClose'),

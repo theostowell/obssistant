@@ -31,6 +31,7 @@ import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSett
 
 interface SignalEntry { readonly sessionId: string; readonly signal: SessionSignal }
 const isProgress = (entry: SignalEntry) => entry.signal.type === 'progress';
+const isTurnOutcome = (entry: SignalEntry) => entry.signal.type === 'turn-outcome';
 const isInteraction = (interactionId: string, pending: boolean) => (entry: SignalEntry) =>
   entry.signal.type === 'interaction' && entry.signal.interactionId === interactionId && entry.signal.pending === pending;
 
@@ -849,6 +850,8 @@ describe('outside-client API', () => {
     native.complete();
     await h.pool.get('recipient')!.turns.drain();
     expect(await api.read('recipient')).toBe('Done.\n\n⚠️ **Warning:** Rate limited');
+    // A completed turn clears any earlier failure, so the bot status can recover.
+    expect(h.signals.filter(isTurnOutcome)).toEqual([{ sessionId: 'recipient', signal: { type: 'turn-outcome', failure: null } }]);
   });
 
   it('signals a notice after thinking as a new text block, and a terminal execution error as text', async () => {
@@ -867,6 +870,8 @@ describe('outside-client API', () => {
     expect(await step(() => native.emitOutput({ type: 'execution_error', category: 'provider', message: 'Overloaded', recoverable: false })))
       .toEqual({ kind: 'text', blockIndex: 1, text: '\n\n⚠️ **Notice:** Slow\n\nAnswer\n\n**Error:** Overloaded' });
     await h.pool.get('recipient')!.turns.drain();
+    // The failure text reaches the bot status, which classifies it (sign-in, quota, setup).
+    expect(h.signals.filter(isTurnOutcome)).toEqual([{ sessionId: 'recipient', signal: { type: 'turn-outcome', failure: 'Overloaded' } }]);
   });
 
   it('opens no view for an archived session', async () => {

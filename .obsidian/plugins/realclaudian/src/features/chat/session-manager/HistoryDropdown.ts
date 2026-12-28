@@ -243,6 +243,7 @@ export class HistoryDropdown {
       const { shared } = this.deps;
       shared.setArchiveView(!shared.isArchiveView());
     });
+    archiveButton.addClass('claudian-history-archive-action');
     return { input, clearButton, archiveButton };
   }
 

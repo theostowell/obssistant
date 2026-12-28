@@ -120,10 +120,10 @@ describe('startApplication', () => {
     it('should merge saved data with defaults', async () => {
       // Mock claudian-settings.json exists with custom values (Claudian-specific settings)
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => {
-        return path === '.claudian/claudian-settings.json';
+        return path === '.obssistant/claudian-settings.json';
       });
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return JSON.stringify({
             userName: 'TestUser',
           });
@@ -162,10 +162,10 @@ describe('startApplication', () => {
     it('preserves the saved model while applying environment configuration', async () => {
       // Mock claudian-settings.json with environment variables
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => {
-        return path === '.claudian/claudian-settings.json';
+        return path === '.obssistant/claudian-settings.json';
       });
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return JSON.stringify({
             providerConfigs: { claude: { environmentVariables: 'ANTHROPIC_MODEL=custom-model' } },
             lastEnvHash: '',
@@ -182,15 +182,15 @@ describe('startApplication', () => {
     });
 
     function loadSettingsFile(settingsFile: Record<string, unknown>): void {
-      mockApp.vault.adapter.exists.mockImplementation(async (path: string) => path === '.claudian/claudian-settings.json');
+      mockApp.vault.adapter.exists.mockImplementation(async (path: string) => path === '.obssistant/claudian-settings.json');
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => (
-        path === '.claudian/claudian-settings.json' ? JSON.stringify(settingsFile) : ''
+        path === '.obssistant/claudian-settings.json' ? JSON.stringify(settingsFile) : ''
       ));
     }
 
     function lastWrittenSettings(): Record<string, unknown> | undefined {
       return mockApp.vault.adapter.write.mock.calls
-        .filter(([path]) => path === '.claudian/claudian-settings.json')
+        .filter(([path]) => path === '.obssistant/claudian-settings.json')
         .map(([, content]) => JSON.parse(content) as Record<string, unknown>)
         .at(-1);
     }
@@ -237,9 +237,9 @@ describe('startApplication', () => {
 
   describe('runtime reconciliation', () => {
     function loadSettingsFile(settingsFile: Record<string, unknown>): void {
-      mockApp.vault.adapter.exists.mockImplementation(async (path: string) => path === '.claudian/claudian-settings.json');
+      mockApp.vault.adapter.exists.mockImplementation(async (path: string) => path === '.obssistant/claudian-settings.json');
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => (
-        path === '.claudian/claudian-settings.json' ? JSON.stringify(settingsFile) : ''
+        path === '.obssistant/claudian-settings.json' ? JSON.stringify(settingsFile) : ''
       ));
     }
 
@@ -307,7 +307,9 @@ describe('startApplication', () => {
       await distros.hold();
       onWindows();
       const providerIds = ProviderRegistry.getRegisteredProviderIds();
-      expect(providerIds).toHaveLength(7);
+      expect(providerIds).toHaveLength(9);
+      // Hermes runs on the host and Grok Bots in the cloud; neither has a WSL target to settle.
+      const wslProviderIds = providerIds.filter(providerId => !['hermes', 'grokbot'].includes(providerId));
       loadSettingsFile({ providerConfigs: Object.fromEntries(providerIds.map(providerId => [providerId, {
         enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [getInstallationKey()]: 'wsl' },
       }])) });
@@ -316,21 +318,21 @@ describe('startApplication', () => {
       const published = new Promise<void>(resolve => { settled = resolve; });
 
       const domains = await loadApplication({ publishCommittedSettings: (committed) => {
-        if (providerIds.every(providerId => hashOf(committed, providerId) !== 'old-hash')) settled();
+        if (wslProviderIds.every(providerId => hashOf(committed, providerId) !== 'old-hash')) settled();
       } });
 
-      expect(providerIds.filter(providerId => hashOf(domains.settings.getCommittedSettings(), providerId) !== 'old-hash')).toEqual([]);
+      expect(wslProviderIds.filter(providerId => hashOf(domains.settings.getCommittedSettings(), providerId) !== 'old-hash')).toEqual([]);
       await distros.release();
       await published;
       expect(await distros.invocations()).toBe(1);
       // The deferred fingerprints are the ones a commit computes with the discovered distro.
-      const next = await domains.runtimeSettings.commit(providerIds, () => {}, { failureMessage: 'failed' });
+      const next = await domains.runtimeSettings.commit(wslProviderIds, () => {}, { failureMessage: 'failed' });
       expect(next.environmentChangedProviderIds).toEqual([]);
     });
 
     function lastWrittenCodexHash(): unknown {
       const written = mockApp.vault.adapter.write.mock.calls
-        .filter(([path]) => path === '.claudian/claudian-settings.json')
+        .filter(([path]) => path === '.obssistant/claudian-settings.json')
         .map(([, content]) => JSON.parse(content) as { providerConfigs?: { codex?: { environmentHash?: unknown } } })
         .at(-1);
       return written?.providerConfigs?.codex?.environmentHash;
@@ -340,7 +342,7 @@ describe('startApplication', () => {
   describe('session metadata', () => {
     it('keeps persisted Codex sessions when startup records a new runtime fingerprint', async () => {
       const timestamp = Date.now();
-      const metadataPath = '.claudian/sessions/conv-codex-legacy.meta.json';
+      const metadataPath = '.obssistant/sessions/conv-codex-legacy.meta.json';
       const sessionMetadata = {
         id: 'conv-codex-legacy',
         providerId: 'codex',
@@ -356,17 +358,17 @@ describe('startApplication', () => {
       };
 
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => (
-        path === '.claudian/claudian-settings.json'
-        || path === '.claudian/sessions'
+        path === '.obssistant/claudian-settings.json'
+        || path === '.obssistant/sessions'
         || path === metadataPath
       ));
       mockApp.vault.adapter.list.mockImplementation(async (path: string) => (
-        path === '.claudian/sessions'
+        path === '.obssistant/sessions'
           ? { files: [metadataPath], folders: [] }
           : { files: [], folders: [] }
       ));
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return JSON.stringify({
             providerConfigs: {
               codex: {
@@ -411,21 +413,21 @@ describe('startApplication', () => {
       });
 
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => {
-        return path === '.claudian/claudian-settings.json'
-          || path === '.claudian/sessions'
-          || path === '.claudian/sessions/conv-stale-1.meta.json';
+        return path === '.obssistant/claudian-settings.json'
+          || path === '.obssistant/sessions'
+          || path === '.obssistant/sessions/conv-stale-1.meta.json';
       });
       mockApp.vault.adapter.list.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions') {
-          return { files: ['.claudian/sessions/conv-stale-1.meta.json'], folders: [] };
+        if (path === '.obssistant/sessions') {
+          return { files: ['.obssistant/sessions/conv-stale-1.meta.json'], folders: [] };
         }
         return { files: [], folders: [] };
       });
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions/conv-stale-1.meta.json') {
+        if (path === '.obssistant/sessions/conv-stale-1.meta.json') {
           return sessionMeta;
         }
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return JSON.stringify({});
         }
         return '';
@@ -435,7 +437,7 @@ describe('startApplication', () => {
 
       expect(domains.conversations.getConversationList()).toHaveLength(1);
       expect(mockApp.vault.adapter.remove).not.toHaveBeenCalledWith(
-        '.claudian/sessions/conv-stale-1.meta.json',
+        '.obssistant/sessions/conv-stale-1.meta.json',
       );
     });
 
@@ -452,26 +454,26 @@ describe('startApplication', () => {
       // Mock files exist
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => {
         // Session files
-        if (path === '.claudian/sessions' || path === '.claudian/sessions/conv-saved-1.meta.json') {
+        if (path === '.obssistant/sessions' || path === '.obssistant/sessions/conv-saved-1.meta.json') {
           return true;
         }
         // claudian-settings.json exists
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return true;
         }
         return false;
       });
       mockApp.vault.adapter.list.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions') {
-          return { files: ['.claudian/sessions/conv-saved-1.meta.json'], folders: [] };
+        if (path === '.obssistant/sessions') {
+          return { files: ['.obssistant/sessions/conv-saved-1.meta.json'], folders: [] };
         }
         return { files: [], folders: [] };
       });
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions/conv-saved-1.meta.json') {
+        if (path === '.obssistant/sessions/conv-saved-1.meta.json') {
           return sessionMeta;
         }
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return JSON.stringify({});
         }
         return '';
@@ -498,24 +500,24 @@ describe('startApplication', () => {
       });
 
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => {
-        return path === '.claudian/claudian-settings.json' ||
-          path === '.claudian/sessions' ||
-          path === '.claudian/sessions/conv-saved-1.meta.json';
+        return path === '.obssistant/claudian-settings.json' ||
+          path === '.obssistant/sessions' ||
+          path === '.obssistant/sessions/conv-saved-1.meta.json';
       });
       mockApp.vault.adapter.list.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions') {
-          return { files: ['.claudian/sessions/conv-saved-1.meta.json'], folders: [] };
+        if (path === '.obssistant/sessions') {
+          return { files: ['.obssistant/sessions/conv-saved-1.meta.json'], folders: [] };
         }
         return { files: [], folders: [] };
       });
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           // All these fields are now in claudian-settings.json
           return JSON.stringify({
             providerConfigs: { claude: { environmentHash: 'old-hash', environmentVariables: 'ANTHROPIC_BASE_URL=https://api.example.com' } },
           });
         }
-        if (path === '.claudian/sessions/conv-saved-1.meta.json') {
+        if (path === '.obssistant/sessions/conv-saved-1.meta.json') {
           return sessionMeta;
         }
         return '';
@@ -531,7 +533,7 @@ describe('startApplication', () => {
       expect(getClaudeProviderSettings(domains.settings.getCommittedSettings()).environmentHash).not.toBe('old-hash');
       expect(loaded?.sessionId).toBe('saved-session');
       expect(mockApp.vault.adapter.write).not.toHaveBeenCalledWith(
-        '.claudian/sessions/conv-saved-1.meta.json',
+        '.obssistant/sessions/conv-saved-1.meta.json',
         expect.any(String),
       );
     });
@@ -568,21 +570,21 @@ describe('startApplication', () => {
       });
 
       mockApp.vault.adapter.exists.mockImplementation(async (path: string) => {
-        return path === '.claudian/claudian-settings.json' ||
-          path === '.claudian/sessions' ||
-          path === '.claudian/sessions/conv-multi-session.meta.json';
+        return path === '.obssistant/claudian-settings.json' ||
+          path === '.obssistant/sessions' ||
+          path === '.obssistant/sessions/conv-multi-session.meta.json';
       });
       mockApp.vault.adapter.list.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions') {
-          return { files: ['.claudian/sessions/conv-multi-session.meta.json'], folders: [] };
+        if (path === '.obssistant/sessions') {
+          return { files: ['.obssistant/sessions/conv-multi-session.meta.json'], folders: [] };
         }
         return { files: [], folders: [] };
       });
       mockApp.vault.adapter.read.mockImplementation(async (path: string) => {
-        if (path === '.claudian/sessions/conv-multi-session.meta.json') {
+        if (path === '.obssistant/sessions/conv-multi-session.meta.json') {
           return sessionMeta;
         }
-        if (path === '.claudian/claudian-settings.json') {
+        if (path === '.obssistant/claudian-settings.json') {
           return JSON.stringify({});
         }
         return '';
@@ -602,18 +604,18 @@ describe('startApplication', () => {
       const timestamp = Date.now();
       const vault = await DesktopVault.create();
       disposals.push(() => vault.dispose());
-      await vault.write('.claudian/projects/project-a.json', JSON.stringify({
-        id: 'project-a', name: 'Launch', instructions: 'Ship.', memoryPath: '.claudian/projects/launch-project.md',
+      await vault.write('.obssistant/projects/project-a.json', JSON.stringify({
+        id: 'project-a', name: 'Launch', instructions: 'Ship.', memoryPath: '.obssistant/projects/launch-project.md',
         isPinned: true, createdAt: timestamp,
       }));
-      await vault.write('.claudian/projects/broken.json', '{"id": "broken"');
-      await vault.write('.claudian/sessions/conv-member.meta.json', JSON.stringify({
+      await vault.write('.obssistant/projects/broken.json', '{"id": "broken"');
+      await vault.write('.obssistant/sessions/conv-member.meta.json', JSON.stringify({
         id: 'conv-member', title: 'Member', createdAt: timestamp, lastActivityAt: timestamp,
         sessionId: null, projectId: 'project-a',
       }));
       plugin.app.vault = vault.app.vault;
       const projectFiles = async () => new Map([...await vault.snapshot()].filter(([path]) => (
-        path.startsWith('.claudian/projects/')
+        path.startsWith('.obssistant/projects/')
       )));
       const projectsBefore = await projectFiles();
 

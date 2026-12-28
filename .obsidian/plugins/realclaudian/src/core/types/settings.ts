@@ -93,7 +93,7 @@ export interface StoredInlineEditModelSelection extends StoredChatModelSelection
 }
 
 /**
- * Application settings stored in .claudian/claudian-settings.json.
+ * Application settings stored in .obssistant/claudian-settings.json.
  *
  * Provider-specific fields (model, effortLevel, serviceTier, etc.) use
  * `string` here.  The active provider casts internally when it needs
@@ -162,6 +162,11 @@ export interface ClaudianSettings {
   enableDualPane: boolean;
   dualPaneSide: DualPaneSide;
   restoreTabsOnStartup: boolean;
+  /**
+   * Obssistant: off keeps the chat on Bots and their one ongoing Bot Chat (`/new` and `/compress` mark progress
+   * through it). On adds the Sessions, Projects and Pinned lists and side sessions under each Bot.
+   */
+  enableSessions: boolean;
   /** Lets other plugins send prompts, answer interactions and open sessions through the plugin API. */
   allowPluginAPIActions: boolean;
   /**
@@ -169,6 +174,13 @@ export interface ClaudianSettings {
    * `.claude/skills` link itself is per device and always read from disk.
    */
   skillsSynced: boolean;
+  /**
+   * Obssistant: the vault folder skills are pulled from. Empty uses `.agents/skills`; otherwise `.agents/skills` and
+   * `.claude/skills` are linked to it so every provider discovers the same skills.
+   */
+  skillsFolder: string;
+  /** Obssistant: install the bundled official Obsidian skills into the skills folder and keep them updated. */
+  installBundledSkills: boolean;
   sessionManagerOrganization?: SessionManagerOrganization;
   sessionManagerSort?: SessionManagerSort;
   /**

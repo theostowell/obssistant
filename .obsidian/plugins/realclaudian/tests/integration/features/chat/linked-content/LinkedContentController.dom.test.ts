@@ -93,8 +93,11 @@ describe('LinkedContentController DOM', () => {
 
     harness.controller.mountWelcome(welcomeEl as unknown as HTMLElement);
 
-    expect(welcomeEl.children[1].hasClass('claudian-welcome-greeting')).toBe(true);
-    expect(welcomeEl.children[2].hasClass('claudian-welcome-linked-content')).toBe(true);
+    const greeting = welcomeEl.querySelector<HTMLElement>('.claudian-welcome-greeting')!;
+    const linkedContent = welcomeEl.querySelector<HTMLElement>('.claudian-welcome-linked-content')!;
+    expect(greeting).not.toBeNull();
+    expect(linkedContent).not.toBeNull();
+    expect(greeting.compareDocumentPosition(linkedContent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const selectorRow = welcomeEl.querySelector<HTMLElement>('.claudian-linked-content-selector-row')!;
     const selector = welcomeEl.querySelector<HTMLElement>('.claudian-linked-content-selector')!;
     expect(welcomeEl.querySelector<HTMLElement>('.claudian-linked-content-selector-prefix')?.textContent)

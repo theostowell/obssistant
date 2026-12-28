@@ -5,10 +5,17 @@ import {
   TAB_WORKSPACE_VIEW_STATE_VERSION,
   type TabWorkspaceViewState,
 } from '@/core/bootstrap/tabManagerState';
+import { SINGLE_CONVERSATION_VIEW } from '@/core/obssistant/policy';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { TabStatePersistenceCoordinator } from '@/features/chat/tabs/persistence/TabStatePersistenceCoordinator';
 import type { TabBar } from '@/features/chat/tabs/TabBar';
 import type { TabManager } from '@/features/chat/tabs/TabManager';
+
+/** A single-conversation view restores only the tab that was showing. */
+function keepActiveTabOnly(state: AppTabManagerState): AppTabManagerState {
+  const active = state.openTabs.find(tab => tab.tabId === state.activeTabId) ?? state.openTabs[0];
+  return active ? { openTabs: [active], activeTabId: active.tabId } : { openTabs: [], activeTabId: null };
+}
 
 /** The tab manager operations the workspace lifecycle restores, snapshots, and seals. */
 export type TabWorkspaceTabManager = Pick<
@@ -276,10 +283,11 @@ export class TabWorkspaceLifecycle {
     );
     // Decoding guarantees a restorable plan; startup may still decline restoration.
     const persistedState = reopeningState ?? this.pendingState;
-    const restorePlan: AppTabManagerState = persistedState
+    const fullPlan: AppTabManagerState = persistedState
       && (reopeningState !== undefined || this.host.getPlugin().settings.restoreTabsOnStartup)
       ? persistedState
       : { openTabs: [], activeTabId: null };
+    const restorePlan = SINGLE_CONVERSATION_VIEW ? keepActiveTabOnly(fullPlan) : fullPlan;
     this.pendingState = restorePlan;
     const conversationIds = Array.from(new Set(
       restorePlan.openTabs

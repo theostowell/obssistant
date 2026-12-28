@@ -337,6 +337,7 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     sessions: pool,
     conversations: {
       deleteConversation,
+      renameConversation: async () => undefined,
       ensureAllConversationMetadataLoaded: async () => undefined,
       getConversationList: () => [...conversations.values()],
       setConversationArchived: async () => undefined,
@@ -361,7 +362,7 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
       startLinkedContentConversation: path => manager.viewerSlot.startDraft({ linkedContentPath: path }),
       startProjectConversation: id => manager.viewerSlot.startDraft({ projectId: id }),
     },
-    getActiveTab: () => manager.getActiveTab(), isWide: () => wide,
+    getActiveTab: () => manager.getActiveTab(), getCurrentBot: () => null, isWide: () => wide,
     canCreateTab: () => manager.canCreateTab(), requestNew: () => { void manager.createTab(); },
     notifyOtherViews: () => undefined,
   });

@@ -1,3 +1,4 @@
+import { isBotChat } from '@/core/bots/botChat';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 
@@ -127,6 +128,9 @@ async function destroyTabOnce(tab: AssembledTabRuntime): Promise<void> {
 export function getTabTitle(tab: Pick<AssembledTabRuntime, 'conversationId'>, plugin: ChatFeatureHost): string {
   if (tab.conversationId) {
     const conversation = plugin.getConversationSummary(tab.conversationId);
+    // A Bot Chat is captioned with its Bot's name, so two open Bots are told apart at a glance.
+    const project = plugin.projects.get(conversation?.projectId);
+    if (conversation && isBotChat(conversation, project)) return project!.name;
     if (conversation?.title) {
       return conversation.title;
     }

@@ -11,6 +11,7 @@ import { setLocale, t } from '@/i18n/i18n';
 import { claudeChatUIConfig } from '@/providers/claude/ui/ClaudeChatUIConfig';
 import { updateCodexProviderSettings } from '@/providers/codex/settings';
 import { codexChatUIConfig } from '@/providers/codex/ui/CodexChatUIConfig';
+import { hermesChatUIConfig } from '@/providers/hermes/ui/HermesChatUIConfig';
 import { createProviderIconSvg } from '@/shared/icons';
 import { EffortSelector } from '@/shared/toolbar/EffortSelector';
 import { ModelSelector } from '@/shared/toolbar/ModelSelector';
@@ -289,4 +290,16 @@ it.each([
   const glyphs = rows.map(row => [...row.querySelectorAll('.claudian-thinking-strength > span')]);
   expect(new Set(glyphs.map(glyph => glyph.length))).toEqual(new Set([Math.max(4, levels.length)]));
   expect(glyphs.map(glyph => glyph.filter(bar => bar.classList.contains('is-filled')).length)).toEqual(bars);
+});
+
+it('leaves the Hermes icon off the model button, and keeps other providers\u2019', () => {
+  for (const [uiConfig, icons] of [[hermesChatUIConfig, 0], [claudeChatUIConfig, 1]] as const) {
+    const parentEl = document.body.createDiv();
+    new ModelSelector(parentEl, {
+      getSettings: () => ({ model: 'any' }),
+      getUIConfig: () => uiConfig,
+      onModelChange: async () => {},
+    } as unknown as ToolbarCallbacks);
+    expect(parentEl.querySelectorAll('.claudian-toolbar-chip-icon svg')).toHaveLength(icons);
+  }
 });

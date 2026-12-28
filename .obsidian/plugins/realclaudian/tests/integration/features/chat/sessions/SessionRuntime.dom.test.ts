@@ -1542,6 +1542,46 @@ describe('composer project chip', () => {
     await destroyTab(tab);
   });
 
+  it("names the chat's Bot in the composer hint, through switches, renames and the side chat", async () => {
+    const { h, projects } = (await projectSetup());
+    const bot = (id: string, name: string) => projectRecord({ id, name, bot: { title: '', description: '' } });
+    projects.put(bot('nova', 'Nova'));
+    projects.put(bot('atlas', 'Atlas'));
+    const draft = await h.attach({ blank: true });
+    const hintFor = (name: string) => t('chat.composer.placeholder', { name });
+    const { conversationController } = draft.controllers;
+    expect(draft.dom.inputEl.placeholder).toBe(hintFor('Obssistant'));
+    conversationController.seedDraftProject('nova');
+    expect(draft.dom.inputEl.placeholder).toBe(hintFor('Nova'));
+    conversationController.seedDraftProject('atlas');
+    expect(draft.dom.inputEl.placeholder).toBe(hintFor('Atlas'));
+    // A plain project isn't who the user is talking to.
+    conversationController.seedDraftProject(launch.id);
+    expect(draft.dom.inputEl.placeholder).toBe(hintFor('Obssistant'));
+    await destroyTab(draft);
+
+    Object.assign(h.plugin.getConversationSummary('conversation') as Conversation, { projectId: 'nova' });
+    const tab = await h.attach();
+    expect(tab.dom.inputEl.placeholder).toBe(hintFor('Nova'));
+    tab.state.messages = [
+      { id: 'user', role: 'user', content: 'Task', timestamp: testDate().getTime() },
+      { id: 'answer', role: 'assistant', content: 'Answer', assistantMessageId: 'checkpoint', timestamp: testDate().getTime() },
+    ];
+    vi.spyOn(ProviderRegistry.getConversationHistoryService('claude'), 'buildForkProviderState').mockResolvedValue({});
+    const side = tab.controllers.sideChatController;
+    const sending = side.handleCommandSubmission('Explore', []);
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    h.backend.latest.complete();
+    await sending;
+    expect(side.destination).toBe('side');
+    projects.put(bot('nova', 'Nova Prime'));
+    tab.composer.refreshProject();
+    expect(tab.dom.inputEl.placeholder).toBe(t('chat.sideChat.placeholder'));
+    side.collapse();
+    expect(tab.dom.inputEl.placeholder).toBe(hintFor('Nova Prime'));
+    await destroyTab(tab);
+  });
+
   type MenuEntry = { title: string; checked: boolean | null; clickHandler: (() => void) | null };
   type MockMenu = { items: MenuEntry[]; showAtPosition: Mock };
   const menus = () => (Menu as unknown as { instances: MockMenu[] }).instances;

@@ -65,23 +65,22 @@ describe('ConversationController', () => {
       expect(() => controllerWithNullWelcome.initializeWelcome()).not.toThrow();
     });
 
-    it('should only add greeting if not already present', () => {
+    it('redraws the welcome in place, keeping one greeting and the mounted linked content', () => {
       const welcomeEl = deps.getWelcomeEl()!;
       const setWelcomeEl = vi.fn();
       deps.setWelcomeEl = setWelcomeEl;
       const linkedContentController = deps.getLinkedContentController();
-      const createDivSpy = vi.spyOn(welcomeEl, 'createDiv');
 
       controller.initializeWelcome();
-      const initialCallCount = createDivSpy.mock.calls.length;
       expect(setWelcomeEl).toHaveBeenCalledWith(welcomeEl);
-      expect(welcomeEl.querySelector('.claudian-welcome-linked-content')).not.toBeNull();
-      expect(linkedContentController.resetAutoDraft).not.toHaveBeenCalled();
-      expect(welcomeEl.querySelector('.claudian-welcome-brand')).not.toBeNull();
+      const linkedContentEl = welcomeEl.querySelector('.claudian-welcome-linked-content');
+      expect(linkedContentEl).not.toBeNull();
       expect(welcomeEl.querySelector('.claudian-welcome-greeting')).not.toBeNull();
 
       controller.initializeWelcome();
-      expect(createDivSpy).toHaveBeenCalledTimes(initialCallCount);
+      expect(welcomeEl.querySelectorAll('.claudian-welcome-greeting')).toHaveLength(1);
+      expect(welcomeEl.querySelectorAll('.claudian-welcome-linked-content')).toHaveLength(1);
+      expect(welcomeEl.querySelector('.claudian-welcome-linked-content')).toBe(linkedContentEl);
       expect(linkedContentController.resetAutoDraft).not.toHaveBeenCalled();
     });
   });
@@ -191,7 +190,7 @@ describe('ConversationController', () => {
         expect.any(Function),
       );
       const greetingFn = (deps.renderer.renderMessages as Mock).mock.calls[0][1];
-      expect(greetingFn().length).toBeGreaterThan(0);
+      expect(greetingFn().greeting.length).toBeGreaterThan(0);
     });
 
     it('locks an empty existing Conversation even without Linked content', async () => {

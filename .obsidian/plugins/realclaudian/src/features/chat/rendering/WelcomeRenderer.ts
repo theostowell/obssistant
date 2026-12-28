@@ -1,34 +1,79 @@
+import type { BotAvatarSource } from '@/core/bots/botAvatarImage';
 import { t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
+import { renderBotAvatar } from '@/shared/components/BotAvatar';
 
-const WELCOME_BRAND_NAME = 'Claudian';
+const WELCOME_BRAND_NAME = 'Obssistant';
 
+/** These bubble from the welcome's setup buttons to the chat view, which opens the bot setup or the Grok Bot sign-in. */
+export const BOT_SETUP_REQUEST_EVENT = 'obssistant:bot-setup';
+export const GROK_BOT_REQUEST_EVENT = 'obssistant:grok-bots';
+const WELCOME_AVATAR_SIZE = 76;
+
+/** The Bot a blank or empty session talks to, shown in place of the brand. */
+export interface WelcomeBot {
+  readonly name: string;
+  readonly description: string;
+  /** Whether the session is the Bot's canonical Bot Chat (or will become it). */
+  readonly isBotChat: boolean;
+  /** The Bot lives in its provider's own app (Grok Bot). */
+  readonly isChatOnly?: boolean;
+  readonly avatar?: BotAvatarSource;
+}
+
+export interface WelcomeContent {
+  readonly greeting?: string;
+  readonly bot?: WelcomeBot | null;
+  /** The vault has no Hermes bot yet: offer to set one up. */
+  readonly offerSetup?: boolean;
+}
+
+function toWelcomeContent(content: string | WelcomeContent | undefined): WelcomeContent {
+  return typeof content === 'string' ? { greeting: content } : content ?? {};
+}
+
+/**
+ * The home page always reads "Obssistant: Personal AI for Obsidian", whichever Bot the session talks to. The
+ * greeting callers pass is not shown; it stays in the content type so upstream Claudian callers keep compiling.
+ */
 export function renderWelcomeContent(
   welcomeEl: HTMLElement,
-  greeting?: string,
+  content?: string | WelcomeContent,
 ): void {
+  const { bot, offerSetup } = toWelcomeContent(content);
+  // A redraw keeps the mounted Linked content selector rather than orphaning it.
+  const linkedContentEl = welcomeEl.querySelector<HTMLElement>(':scope > .claudian-welcome-linked-content');
   welcomeEl.empty();
-  welcomeEl.createDiv({
-    cls: 'claudian-welcome-brand claudian-welcome-text',
-    text: WELCOME_BRAND_NAME,
-  });
-
-  if (greeting) {
-    welcomeEl.createDiv({
-      cls: 'claudian-welcome-greeting claudian-welcome-text',
-      text: greeting,
-    });
+  welcomeEl.toggleClass('claudian-welcome--bot', !!bot);
+  const avatar = renderBotAvatar(welcomeEl, bot?.name ?? '', WELCOME_AVATAR_SIZE, bot?.avatar);
+  avatar.addClass('claudian-welcome-avatar');
+  welcomeEl.createDiv({ cls: 'claudian-welcome-greeting claudian-welcome-text', text: WELCOME_BRAND_NAME });
+  welcomeEl.createDiv({ cls: 'claudian-welcome-copy', text: t('chat.welcome.tagline') });
+  if (bot?.isBotChat) {
+    const hint = bot.isChatOnly ? 'chat.bots.grok.welcomeHint' : 'chat.bots.welcomeHint';
+    welcomeEl.createDiv({ cls: 'claudian-welcome-hint', text: t(hint, { name: bot.name }) });
+  }
+  if (offerSetup) {
+    const setup = welcomeEl.createDiv({ cls: 'claudian-welcome-setup' });
+    setup.createEl('p', { text: t('chat.bots.setup.welcome') });
+    const addButton = (text: string, event: string, cls = ''): void => {
+      const button = setup.createEl('button', { cls, text, attr: { type: 'button' } });
+      button.addEventListener('click', () => { button.dispatchEvent(new CustomEvent(event, { bubbles: true })); });
+    };
+    addButton(t('chat.bots.setup.open'), BOT_SETUP_REQUEST_EVENT, 'mod-cta');
+    addButton(t('chat.bots.setup.openGrok'), GROK_BOT_REQUEST_EVENT);
   }
 
-  welcomeEl.createDiv({ cls: 'claudian-welcome-linked-content' });
+  if (linkedContentEl) welcomeEl.appendChild(linkedContentEl);
+  else welcomeEl.createDiv({ cls: 'claudian-welcome-linked-content' });
 }
 
 export function createWelcomeElement(
   parentEl: HTMLElement,
-  greeting?: string,
+  content?: string | WelcomeContent,
 ): HTMLElement {
   const welcomeEl = parentEl.createDiv({ cls: 'claudian-welcome' });
-  renderWelcomeContent(welcomeEl, greeting);
+  renderWelcomeContent(welcomeEl, content);
   return welcomeEl;
 }
 

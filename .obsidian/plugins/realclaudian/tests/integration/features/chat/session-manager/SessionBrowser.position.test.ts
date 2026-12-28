@@ -79,11 +79,15 @@ describe('SessionListPosition', () => {
       preserveListState: true,
     };
 
+    // The Bots section shares the project-items markup, so target the Projects section.
+    const projectsList = () => container.querySelector<HTMLElement>(
+      '.claudian-history-section--projects:not(.claudian-history-section--bots) > .claudian-session-project-items',
+    )!;
     controller.renderHistoryDropdown(container, options);
-    container.querySelector<HTMLElement>('.claudian-session-project-items')!.scrollTop = 180;
+    projectsList().scrollTop = 180;
     controller.renderHistoryDropdown(container, options);
 
-    expect(container.querySelector<HTMLElement>('.claudian-session-project-items')!.scrollTop).toBe(180);
+    expect(projectsList().scrollTop).toBe(180);
   });
 
   it('preserves the compact menu scroll, which moves its projects and sessions as one list', () => {

@@ -116,7 +116,11 @@ export class ConversationService {
     if (changed) await this.deps.nativeSessionArchives.sync([id]);
   }
 
-  async restoreConversations(ids: readonly string[]): Promise<void> {
+  /**
+   * `mirror: false` applies archive state the provider's sessions already have (changed in another of its apps), so
+   * nothing is sent back to them.
+   */
+  async restoreConversations(ids: readonly string[], options: { mirror?: boolean } = {}): Promise<void> {
     const restoredIds: string[] = [];
     try {
       await this.#orderMutation(async () => {
@@ -126,7 +130,7 @@ export class ConversationService {
         });
       });
     } finally {
-      await this.deps.nativeSessionArchives.sync(restoredIds);
+      if (options.mirror !== false) await this.deps.nativeSessionArchives.sync(restoredIds);
     }
   }
 
@@ -154,9 +158,11 @@ export class ConversationService {
     return this.#mutationQueue.run(mutate);
   }
 
+  /** `mirror: false` as for `restoreConversations`. */
   async archiveConversationsIf(
     ids: readonly string[],
     shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+    options: { mirror?: boolean } = {},
   ): Promise<number> {
     const archivedIds: string[] = [];
     try {
@@ -164,7 +170,7 @@ export class ConversationService {
         if (await this.deps.repository.archiveIf(id, shouldArchive)) archivedIds.push(id);
       });
     } finally {
-      await this.deps.nativeSessionArchives.sync(archivedIds);
+      if (options.mirror !== false) await this.deps.nativeSessionArchives.sync(archivedIds);
     }
     return archivedIds.length;
   }

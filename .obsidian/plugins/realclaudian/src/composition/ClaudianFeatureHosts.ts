@@ -20,6 +20,7 @@ import type {
   ConversationSummary,
   StoredChatModelSelection,
 } from '@/core/types';
+import type { BotStatusReader } from '@/features/chat/bots/BotStatusBoard';
 import type { ChatFeatureHost, ChatProjects, ChatSessionRuntimes } from '@/features/chat/ChatFeatureHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
@@ -54,6 +55,7 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly conversationLifecycle: ConversationLifecycle;
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
+  readonly botStatus: BotStatusReader;
 }
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
@@ -114,9 +116,11 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
   readonly executionPersistence: ConversationRepository;
   readonly conversationLifecycle: ConversationLifecycle;
   readonly projects: ChatProjects;
+  readonly botStatus: BotStatusReader;
 
   constructor(protected readonly domains: ChatFeatureHostDomains) {
     super(domains);
+    this.botStatus = domains.botStatus;
     this.sessionRuntimes = domains.sessionRuntimes;
     this.chatModelSelection = domains.chatModelSelection;
     this.executionPersistence = domains.executionPersistence;

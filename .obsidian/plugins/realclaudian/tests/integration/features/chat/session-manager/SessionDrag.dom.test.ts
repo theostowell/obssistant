@@ -69,6 +69,7 @@ async function setup(conversations: ConversationMeta[] = [
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     },
     getActiveTab: () => null,
+    getCurrentBot: () => null,
     isWide: () => true,
     canCreateTab: () => true,
     requestNew: vi.fn(),

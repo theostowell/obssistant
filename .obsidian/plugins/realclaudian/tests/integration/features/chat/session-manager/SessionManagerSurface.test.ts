@@ -85,6 +85,7 @@ async function createHarness(options: HarnessOptions = {}) {
     plugin,
     navigation,
     getActiveTab: () => null,
+    getCurrentBot: () => null,
     isWide: () => state.wide,
     canCreateTab: () => state.canCreateTab,
     requestNew,

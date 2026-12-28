@@ -113,6 +113,7 @@ test('real dependency discovery retains native launch checks for shared process 
     'tests/integration/providers/deepseek/runtime/DeepSeekInstallation.test.ts',
     'tests/integration/providers/deepseek/ui/DeepSeekSettingsTab.dom.test.ts',
     'tests/integration/providers/grok/app/GrokWorkspaceServices.test.ts',
+    'tests/integration/providers/hermes/app/HermesBotProfiles.test.ts',
     'tests/integration/providers/opencode/ToolRendererCompatibility.dom.test.ts',
     'tests/integration/providers/opencode/app/OpencodeCommandLoader.test.ts',
     'tests/integration/providers/opencode/execution/OpencodeBackgroundJobs.test.ts',

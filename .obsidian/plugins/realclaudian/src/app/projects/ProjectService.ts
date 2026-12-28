@@ -4,6 +4,7 @@ import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { normalizeProjectMemoryPath, projectMemoryFolderOf } from '@/core/path/ProjectMemoryPath';
 import { ManagedResourceCollisionError, type VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import {
+  type BotPersona,
   type ProjectCreateInput,
   ProjectMemoryConflictError,
   type ProjectMemoryContent,
@@ -75,10 +76,11 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       isPinned: false,
       isArchived: false,
       createdAt: Date.now(),
+      ...(input.bot ? { bot: normalizeBotPersona(input.bot) } : {}),
     };
     return this.#enqueue(async () => {
       if (this.#isClaimed(record.memoryPath, id)) throw new ProjectMemoryPathTakenError(record.memoryPath);
-      if (!await this.#createMemory(record.memoryPath, renderProjectMemoryTemplate(name))) {
+      if (!await this.#createMemory(record.memoryPath, renderMemoryTemplate(record))) {
         throw new ProjectMemoryPathTakenError(record.memoryPath);
       }
       try {
@@ -109,12 +111,18 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
         ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
         ...(requestedPath !== undefined ? { memoryPath: requestedPath } : {}),
         ...(nextIcon ? { icon: nextIcon } : {}),
+        // The profile is the Bot's identity in its provider; editing the persona never moves it, nor shows it again.
+        ...(record.bot && patch.bot
+          ? { bot: normalizeBotPersona({ ...patch.bot, profile: record.bot.profile, hidden: record.bot.hidden }) }
+          : {}),
       };
       if (
         updated.name === record.name
         && updated.instructions === record.instructions
         && updated.memoryPath === record.memoryPath
         && updated.icon === record.icon
+        && updated.bot?.title === record.bot?.title
+        && updated.bot?.description === record.bot?.description
       ) {
         return;
       }
@@ -145,6 +153,14 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
   setPinned(id: string, pinned: boolean): Promise<void> {
     return this.#commit(id, record => (
       record.isPinned === pinned || (pinned && record.isArchived) ? record : { ...record, isPinned: pinned }
+    ));
+  }
+
+  setBotHidden(id: string, hidden: boolean): Promise<void> {
+    return this.#commit(id, record => (
+      !record.bot || !!record.bot.hidden === hidden
+        ? record
+        : { ...record, bot: normalizeBotPersona({ ...record.bot, hidden }) }
     ));
   }
 
@@ -209,7 +225,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
   recreateMemory(id: string): Promise<ProjectMemoryContent> {
     return this.#enqueue(async () => {
       const record = this.#require(id);
-      const content = renderProjectMemoryTemplate(record.name);
+      const content = renderMemoryTemplate(record);
       // The file may have reappeared (sync, undo) since it was reported missing; never replace it.
       if (await this.#createMemory(record.memoryPath, content)) return this.#snapshot(record.memoryPath, content);
       const current = await this.#readMemory(record.memoryPath);
@@ -330,6 +346,35 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
 
 export function renderProjectMemoryTemplate(name: string): string {
   return `# ${name}\n\n## Goal\n\n## Requirements\n\n## Decisions\n\n## State\n\n## Open questions\n\n## Dead ends\n`;
+}
+
+/** A Bot keeps its own memory, so it starts from a personal template rather than the project one. */
+export function renderBotMemoryTemplate(name: string): string {
+  return `# ${name}'s memory\n\nDurable things worth remembering about the user and this vault. Keep it short and current.\n\n## About the user\n\n## Preferences\n\n## Ongoing\n\n## Where things live\n`;
+}
+
+function renderMemoryTemplate(record: Pick<ProjectRecord, 'name' | 'bot'>): string {
+  if (record.bot?.profile) return renderProfileBotNoteTemplate(record.name, record.bot.profile.name);
+  return record.bot ? renderBotMemoryTemplate(record.name) : renderProjectMemoryTemplate(record.name);
+}
+
+/** A profile Bot's vault note: its soul and memory live in the provider profile, so this note only points there. */
+export function renderProfileBotNoteTemplate(name: string, profile: string): string {
+  return `# ${name}
+
+${name} is the Hermes profile \`${profile}\`, rooted at this vault. Hermes keeps its soul and memory; edit them from the Bot's menu or in Settings → Hermes.
+
+This note is yours: keep anything about ${name} you want to have in the vault.
+`;
+}
+
+function normalizeBotPersona(persona: BotPersona): BotPersona {
+  return {
+    title: persona.title.trim(),
+    description: persona.description.trim(),
+    ...(persona.profile ? { profile: { providerId: persona.profile.providerId, name: persona.profile.name } } : {}),
+    ...(persona.hidden ? { hidden: true } : {}),
+  };
 }
 
 function requireName(value: string): string {

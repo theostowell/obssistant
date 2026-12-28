@@ -18,6 +18,7 @@ import {
   type ProviderCapabilities,
   type ProviderChatUIConfig,
   type ProviderConversationHistoryService,
+  type ProviderIconSvg,
   type ProviderId,
   type ProviderModelPolicy,
   type ProviderRegistration,
@@ -172,6 +173,11 @@ export class ProviderRegistry {
 
   static getChatUIConfig(providerId: ProviderId = DEFAULT_CHAT_PROVIDER_ID): ProviderChatUIConfig {
     return this.getProviderRegistration(providerId).chatUIConfig;
+  }
+
+  static getBotIcon(providerId: ProviderId): ProviderIconSvg | undefined {
+    const ui = Object.hasOwn(this.registrations, providerId) ? this.registrations[providerId]?.chatUIConfig : undefined;
+    return ui?.getBotIcon?.();
   }
 
   static prepareAssistantMarkdown(providerId: ProviderId, markdown: string): string {

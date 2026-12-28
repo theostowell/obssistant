@@ -123,9 +123,10 @@ export class ModelSelector {
     const modelInfo = models.find(m => m.value === currentModel);
 
     // An unavailable model keeps its session's provider icon rather than the list's first provider.
-    const icon = modelInfo?.providerIcon
-      ?? this.callbacks.getUIConfig().getProviderIcon?.()
-      ?? models[0]?.providerIcon;
+    const uiConfig = this.callbacks.getUIConfig();
+    const icon = uiConfig.hidesModelIcon
+      ? null
+      : modelInfo?.providerIcon ?? uiConfig.getProviderIcon?.() ?? models[0]?.providerIcon;
 
     this.iconSlotEl.empty();
     if (icon) {

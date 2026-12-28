@@ -9,6 +9,7 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
@@ -17,8 +18,13 @@ import { Menu, Notice, Platform, Scope, TFile, Vault } from 'obsidian';
 import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { ClaudianViews } from '@/composition/ClaudianViews';
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
+import type { ProviderBotProfiles } from '@/core/providers/bots/ProviderBotProfiles';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
+import type { ProviderWorkspaceServices } from '@/core/providers/types';
+import { BotSetupModal } from '@/features/chat/bots/BotSetupModal';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
+import { sessionProjectId } from '@/features/chat/tabs/draftSeed';
 import { TabManager } from '@/features/chat/tabs/TabManager';
 import type { TabLayoutPolicy } from '@/features/chat/tabs/types';
 import { ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
@@ -38,9 +44,10 @@ const openedViews: Awaited<ReturnType<typeof createClaudianView>>[] = [];
 async function createView(options: {
   width?: number;
   fixture?: Awaited<ReturnType<typeof createFeatureHostFixture>>;
+  records?: ReturnType<typeof conversationRecord>[];
   host?: Omit<NonNullable<NonNullable<Parameters<typeof createSessionBrowserHost>[0]>['host']>, 'fixture' | 'app'>;
 } = {}) {
-  const records = ['one', 'two'].map(id => conversationRecord(id));
+  const records = options.records ?? ['one', 'two'].map(id => conversationRecord(id));
   const { settings, ...overrides } = options.host ?? {};
   const fixture = options.fixture ?? await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, ...settings } });
   // Composition publishes pooled session status to the view, as main.ts does.
@@ -108,6 +115,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
   setLocale('en');
 });
+
+// The upstream tab machinery keeps working with the single-conversation policy off.
+vi.mock('@/core/obssistant/policy', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/obssistant/policy')>(),
+  SINGLE_CONVERSATION_VIEW: false,
+}));
 
 describe('ClaudianView real tab lifecycle', () => {
   it('waits for Obsidian state delivery, then restores all identities before publishing the active composer', async () => {
@@ -375,6 +388,151 @@ describe('ClaudianView provider and presentation wiring', () => {
     notify.mockClear();
     tab.session.runtime.attention.markReviewRequired('completed');
     expect(notify).toHaveBeenCalled();
+  });
+});
+
+describe('ClaudianView with sessions off (Bots only)', () => {
+  /** Hermes as the Bot's provider: it names `chat`'s session as the Bot Chat and lists one session made elsewhere. */
+  function useHermesBotProfiles(): ProviderBotProfiles {
+    const profiles: ProviderBotProfiles = {
+      installCommand: 'install hermes',
+      checkInstallation: async () => ({ status: 'ready' }),
+      listServers: () => [],
+      connectServer: async () => { throw new Error('Servers are not modeled by this test.'); },
+      serverSetupCommand: () => { throw new Error('Servers are not modeled by this test.'); },
+      runServerSetupInTerminal: async () => { throw new Error('Servers are not modeled by this test.'); },
+      runInstallerInTerminal: async () => undefined,
+      createProfile: async () => undefined,
+      readFile: async () => '',
+      writeFile: async () => undefined,
+      ensureBotChat: vi.fn(async () => 'hermes-bot-chat'),
+      readSessions: vi.fn(async () => ({
+        recent: [
+          { sessionId: 'hermes-side', title: 'Started in Hermes Desktop', startedAt: testDate().getTime(), lastActiveAt: testDate().getTime(), messageCount: 2, isArchived: false, isPinned: false },
+          { sessionId: 'hermes-chat-side', title: 'Side', startedAt: testDate().getTime(), lastActiveAt: testDate().getTime(), messageCount: 3, isArchived: false, isPinned: false },
+        ],
+        known: new Map(),
+      })),
+      watchSessions: () => () => undefined,
+      readStatus: async () => ({ kind: 'ready', provider: 'anthropic', model: 'claude-sonnet-5-5' }),
+      readModels: async () => { throw new Error('Model listing is not modeled by this test.'); },
+      setModel: async () => { throw new Error('Model switching is not modeled by this test.'); },
+      runModelSetupInTerminal: async () => { throw new Error('Terminal launch is not modeled by this test.'); },
+      runUpdateInTerminal: async () => { throw new Error('Terminal launch is not modeled by this test.'); },
+      readSettings: async () => { throw new Error('Profile settings are not modeled by this test.'); },
+      writeSetting: async () => { throw new Error('Profile settings are not modeled by this test.'); },
+      duplicateProfile: async () => { throw new Error('Copying profiles is not modeled by this test.'); },
+      deleteProfile: async () => { throw new Error('Deleting profiles is not modeled by this test.'); },
+    };
+    const previous = ProviderWorkspaceRegistry.getIfInitialized('hermes');
+    ProviderWorkspaceRegistry.setServices('hermes', { ...previous, botProfiles: profiles } as ProviderWorkspaceServices);
+    onTestFinished(() => { ProviderWorkspaceRegistry.setServices('hermes', previous ?? undefined); });
+    return profiles;
+  }
+
+  async function openBotView(projects = [projectRecord({
+    id: 'bot', name: 'Obssistant', bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'obssistant' } },
+  })], { boundBotChat = true } = {}) {
+    const all = [
+      conversationRecord('chat', { title: 'Bot Chat', projectId: 'bot', sessionId: 'hermes-bot-chat', messages: [
+        { id: 'u1', role: 'user', content: 'Remember this', timestamp: testDate().getTime() },
+        { id: 'a1', role: 'assistant', content: 'Noted', timestamp: testDate().getTime() },
+      ] }),
+      conversationRecord('side', { title: 'Side', projectId: 'bot', sessionId: 'hermes-chat-side' }),
+    ];
+    const records = boundBotChat ? all : all.filter(record => record.id !== 'chat');
+    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, enableSessions: false } });
+    return openView({ fixture, records, host: {
+      projects: createProjectsFake(projects),
+      getConversationList: () => records.map(record => ({ ...record, messageCount: 0, preview: '' })),
+      createConversation: async (options) => {
+        const record = conversationRecord(`created-${records.length}`, {
+          title: '', providerId: options?.providerId ?? 'claude', sessionId: options?.sessionId ?? null,
+          ...(options?.projectId ? { projectId: options.projectId } : {}),
+        });
+        records.push(record);
+        return record;
+      },
+      renameConversation: async (id, title) => { records.find(record => record.id === id)!.title = title; },
+    } });
+  }
+
+  it('lands on the Bot Chat Hermes names, lists the bot\'s other Hermes sessions, and New starts a sub-session', async () => {
+    const profiles = useHermesBotProfiles();
+    const { view, manager, records } = await openBotView();
+    await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBe('chat'));
+    // The bound view opens at once; Hermes still confirms the Bot Chat by name.
+    await waitFor(() => expect(profiles.ensureBotChat).toHaveBeenCalledWith('obssistant', expect.any(String)));
+    // A session started outside Obsidian gets a view under the bot; one this vault already shows is left alone.
+    await waitFor(() => expect(records.filter(record => record.sessionId === 'hermes-side')).toEqual([
+      expect.objectContaining({ title: 'Started in Hermes Desktop', projectId: 'bot', providerId: 'hermes' }),
+    ]));
+    expect(records.filter(record => record.sessionId === 'hermes-chat-side').map(record => record.id)).toEqual(['side']);
+
+    await view.startNewConversation();
+
+    const draft = manager.getActiveTab()!;
+    expect(draft.conversationId).toBeNull();
+    expect(sessionProjectId(draft.session.runtime)).toBe('bot');
+    expect(records.find(record => record.id === 'chat')).toMatchObject({ title: 'Bot Chat', projectId: 'bot' });
+    expect(records.find(record => record.id === 'chat')?.isArchived).toBeFalsy();
+  });
+
+  it('shows only the setup without a Bot, and lands on the first Bot that arrives', async () => {
+    useHermesBotProfiles();
+    const { view, manager, contentEl, plugin } = await openBotView([], { boundBotChat: false });
+    const setup = () => within(contentEl.querySelector<HTMLElement>('.claudian-welcome')!).queryByRole('button', { name: t('chat.bots.setup.open') });
+    await waitFor(() => expect(contentEl.classList.contains('claudian-needs-bot')).toBe(true));
+    expect(setup()).not.toBeNull();
+    expect(within(contentEl).getByRole('button', { name: t('chat.bots.setup.openGrok') })).toBeDefined();
+
+    (plugin.projects as ReturnType<typeof createProjectsFake>).put(projectRecord({
+      id: 'bot', name: 'Obssistant', bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'obssistant' } },
+    }));
+    view.notifyConversationListChanged();
+    expect(contentEl.classList.contains('claudian-needs-bot')).toBe(false);
+    expect(setup()).toBeNull();
+    view.landOnBot();
+    await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBeTruthy());
+  });
+
+  it('keeps a Grok Bot on its one chat when New is chosen', async () => {
+    ProviderWorkspaceRegistry.setServices('grokbot', { botChats: {
+      ensureBotChat: async () => 'agent',
+      readSessions: async () => ({ recent: [], known: new Map() }),
+    } } as unknown as ProviderWorkspaceServices);
+    onTestFinished(() => { ProviderWorkspaceRegistry.setServices('grokbot', undefined); });
+    const { view, manager, records } = await openBotView([projectRecord({
+      id: 'bot', name: 'Personal', bot: { title: '', description: '', profile: { providerId: 'grokbot', name: 'agent' } },
+    })], { boundBotChat: false });
+    await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBeTruthy());
+    const chat = manager.getActiveTab()!.conversationId;
+    expect(records.find(record => record.id === chat)).toMatchObject({ title: 'Bot Chat', providerId: 'grokbot', sessionId: 'agent' });
+
+    await view.startBotSession();
+    // Bot-only view: the Bot's one chat stays open rather than a draft that would run on another provider.
+    expect(manager.getActiveTab()?.conversationId).toBe(chat);
+  });
+
+  it('binds a view to the Bot Chat Hermes names on the first open, titled as Hermes titles it', async () => {
+    useHermesBotProfiles();
+    const { manager, records } = await openBotView(undefined, { boundBotChat: false });
+
+    await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBeTruthy());
+    const active = records.find(record => record.id === manager.getActiveTab()?.conversationId);
+    expect(active).toMatchObject({ title: 'Bot Chat', projectId: 'bot', providerId: 'hermes', sessionId: 'hermes-bot-chat' });
+    expect(records.filter(record => record.sessionId === 'hermes-bot-chat')).toHaveLength(1);
+  });
+
+  it('stays on a blank chat that offers the bot setup when the vault has no Hermes bot', async () => {
+    const legacy = projectRecord({ id: 'bot', name: 'Obssistant', bot: { title: '', description: '' } });
+    const { manager, contentEl } = await openBotView([legacy]);
+    const open = vi.spyOn(BotSetupModal.prototype, 'open').mockImplementation(() => undefined);
+
+    const setup = await within(contentEl).findByRole('button', { name: t('chat.bots.setup.open') });
+    expect(manager.getActiveTab()?.conversationId).toBeNull();
+    fireEvent.click(setup);
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1317,7 +1475,7 @@ describe('opening a session for another plugin', () => {
     const outside = document.body.createEl('input');
     outside.focus();
     await views.openSession('two', { focus: false });
-    expect(leaf.setViewState).toHaveBeenCalledWith({ type: 'claudian-view', active: false });
+    expect(leaf.setViewState).toHaveBeenCalledWith({ type: 'obssistant-view', active: false });
     expect(manager.getActiveTab()!.conversationId).toBe('two');
     expect(document.activeElement).toBe(outside);
   });

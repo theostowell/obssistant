@@ -428,6 +428,15 @@ export class ClaudianSettingsStorage {
     const enableDualPane = normalizeEnableDualPane(stored.enableDualPane);
     const dualPaneSide = normalizeDualPaneSide(stored.dualPaneSide);
     const skillsSynced = stored.skillsSynced === true;
+    const skillsFolder = typeof stored.skillsFolder === 'string'
+      ? stored.skillsFolder.trim()
+      : DEFAULT_CLAUDIAN_SETTINGS.skillsFolder;
+    const installBundledSkills = typeof stored.installBundledSkills === 'boolean'
+      ? stored.installBundledSkills
+      : DEFAULT_CLAUDIAN_SETTINGS.installBundledSkills;
+    const enableSessions = typeof stored.enableSessions === 'boolean'
+      ? stored.enableSessions
+      : DEFAULT_CLAUDIAN_SETTINGS.enableSessions;
     const restoreTabsOnStartup = normalizeRestoreTabsOnStartup(
       stored.restoreTabsOnStartup,
     );
@@ -465,7 +474,10 @@ export class ClaudianSettingsStorage {
       enableDualPane,
       dualPaneSide,
       restoreTabsOnStartup,
+      enableSessions,
       skillsSynced,
+      skillsFolder,
+      installBundledSkills,
       sessionManagerOrganization,
       pinnedLinkedContentPaths,
       lastSelectedChatModel,

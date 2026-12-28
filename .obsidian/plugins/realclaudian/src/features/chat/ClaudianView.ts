@@ -1,16 +1,22 @@
 import type { TFile, ViewStateResult, WorkspaceLeaf } from 'obsidian';
 import { ItemView, Notice, Scope, setIcon } from 'obsidian';
 
+import { type BotRecord, findBotChat, isBotRecord, isChatOnlyBot } from '@/core/bots/botChat';
+import { SINGLE_CONVERSATION_VIEW } from '@/core/obssistant/policy';
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
+import { botOfProject, findDefaultBot, openBotChat } from '@/features/chat/bots/botActions';
+import { openBotSetup } from '@/features/chat/bots/BotSetupModal';
+import { GrokBotSignInModal } from '@/features/chat/bots/GrokBotSignIn';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { BOT_SETUP_REQUEST_EVENT, GROK_BOT_REQUEST_EVENT } from '@/features/chat/rendering/WelcomeRenderer';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
-import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
+import { inheritedDraftSeed, sessionProjectId } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
 import { TabBar } from '@/features/chat/tabs/TabBar';
 import { TabCloseUndo } from '@/features/chat/tabs/TabCloseUndo';
@@ -90,6 +96,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         startProjectConversation: async (projectId) => {
           const tabManager = this.tabManager;
           if (!tabManager) throw new Error('Chat tabs are unavailable');
+          if (await this.openedChatOnlyBot(projectId)) return;
           if (this.layout.isWide) {
             await tabManager.viewerSlot.startDraft({ projectId });
             return;
@@ -100,6 +107,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         contentExists: contentPath => this.sessionNavigation.contentExists(contentPath),
       },
       getActiveTab: () => this.getActiveTab(),
+      getCurrentBot: () => this.currentBot(),
       isWide: () => this.layout.isWide,
       canCreateTab: () => this.tabManager?.canCreateTab() ?? null,
       requestNew: () => this.requestDualNew(),
@@ -157,7 +165,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   getDisplayText(): string {
-    return 'Claudian';
+    return 'Obssistant';
   }
 
   getIcon(): string {
@@ -184,8 +192,103 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         this.notifyConversationNavigationChanged();
         this.layout.startObserving();
         this.notifyZenPresentationChanged();
+        this.syncSessionsMode();
+        this.landOnBot();
       },
     });
+  }
+
+  /**
+   * Sessions off hides the controls that start or browse sessions (New conversation, History). With no Bot to talk to
+   * either, a blank chat shows only its welcome, which offers the setup: a message would have nobody to go to.
+   */
+  private syncSessionsMode(): void {
+    this.viewContainerEl?.toggleClass('claudian-sessions-off', this.isBotOnly());
+    const activeTab = this.tabManager?.getActiveTab();
+    const needsBot = this.isBotOnly() && !!activeTab && !activeTab.conversationId && !this.currentBot();
+    if (this.needsBot === needsBot) return;
+    this.needsBot = needsBot;
+    this.viewContainerEl?.toggleClass('claudian-needs-bot', needsBot);
+    for (const tab of this.tabManager?.getAllTabs() ?? []) tab.controllers.conversationController.refreshWelcome();
+  }
+
+  /** Shows the vault's Bot where the view shows none, as on opening and once the vault's first Bots arrive. */
+  landOnBot(): void {
+    void this.landInBotChat().catch(() => new Notice(t('chat.bots.errors.open')));
+  }
+
+  /**
+   * Sessions off: unless the view already shows a Bot's conversation or draft, it opens the vault's Hermes bot's Bot
+   * Chat. A vault without one stays on a blank chat, whose welcome offers the bot setup.
+   */
+  private async landInBotChat(): Promise<void> {
+    if (this.plugin.settings.enableSessions) return;
+    const activeTab = this.tabManager?.getActiveTab();
+    const shown = this.plugin.projects.get(activeTab ? sessionProjectId(activeTab.session.runtime) : undefined);
+    if (isBotRecord(shown) && !shown.isArchived) return;
+    const bot = findDefaultBot(this.plugin);
+    if (!bot) return;
+    await openBotChat(this.plugin, bot, {
+      onSelectConversation: id => this.openSession(id),
+      onStartProjectConversation: projectId => this.startBotDraft(projectId),
+    });
+  }
+
+  /**
+   * New while Bot-only: a throwaway sub-session of the shown Bot (else the vault's Hermes bot), listed under the Bot
+   * beside its Bot Chat, which stays as it is. A Bot with no Bot Chat yet starts that instead. A vault with no Bot gets
+   * a blank chat, whose welcome offers the bot setup.
+   */
+  async startBotSession(): Promise<void> {
+    const bot = this.currentBot();
+    if (bot && !findBotChat(this.plugin.getConversationList(), bot.id)) {
+      await openBotChat(this.plugin, bot, {
+        onSelectConversation: id => this.openSession(id),
+        onStartProjectConversation: projectId => this.startBotDraft(projectId),
+      });
+    } else if (bot) {
+      await this.startBotDraft(bot.id);
+    } else if (this.layout.isWide) {
+      await this.tabManager?.viewerSlot.startDraft({});
+    } else {
+      await this.tabManager?.createNewConversation({});
+    }
+    this.sessions.invalidate();
+    this.focusActiveInput();
+  }
+
+  /** Opens the bot setup; the new Bot's Bot Chat opens when it is created. */
+  openBotSetup(): void {
+    openBotSetup(this.plugin, bot => openBotChat(this.plugin, bot, {
+      onSelectConversation: id => this.openSession(id),
+      onStartProjectConversation: projectId => this.startBotDraft(projectId),
+    }));
+  }
+
+  /** The Bot the shown session works under, else the vault's default Bot; the bot bar marks it. */
+  private currentBot(): BotRecord | null {
+    const active = this.tabManager?.getActiveTab() ?? null;
+    return botOfProject(this.plugin, active ? sessionProjectId(active.session.runtime) : undefined);
+  }
+
+  /** Sessions off: the view shows the Bots, and New starts a Bot's sub-session (see `startBotSession`). */
+  isBotOnly(): boolean {
+    return !this.plugin.settings.enableSessions;
+  }
+
+  /** A chat-only Bot (Grok Bot) has one chat, so starting another opens that one. True when it did. */
+  private async openedChatOnlyBot(projectId: string): Promise<boolean> {
+    const bot = this.plugin.projects.get(projectId);
+    if (!isBotRecord(bot) || !isChatOnlyBot(bot)) return false;
+    await openBotChat(this.plugin, bot, { onSelectConversation: id => this.openSession(id) });
+    return true;
+  }
+
+  private async startBotDraft(projectId: string): Promise<void> {
+    const tabManager = this.tabManager;
+    if (!tabManager || await this.openedChatOnlyBot(projectId)) return;
+    if (this.layout.isWide) await tabManager.viewerSlot.startDraft({ projectId });
+    else await tabManager.createNewConversation({ projectId });
   }
 
   /** Refreshes model-dependent UI across all tabs (used after settings/env changes). */
@@ -226,6 +329,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     }
   }
 
+  private needsBot = false;
+  private botSetupListenerEl: HTMLElement | null = null;
+  private readonly onBotSetupRequest = (): void => this.openBotSetup();
+  private readonly onGrokBotRequest = (): void => { new GrokBotSignInModal(this.plugin).open(); };
+
   async onOpen() {
     const span = StartupProfiler.start('view-open');
     try {
@@ -255,6 +363,14 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       // Last resort: create our own container inside containerEl
       container = this.containerEl.createDiv();
     }
+    // The welcome's setup buttons, from any tab; bound once per content element across reopens.
+    if (this.botSetupListenerEl !== container) {
+      this.botSetupListenerEl?.removeEventListener(BOT_SETUP_REQUEST_EVENT, this.onBotSetupRequest);
+      this.botSetupListenerEl?.removeEventListener(GROK_BOT_REQUEST_EVENT, this.onGrokBotRequest);
+      container.addEventListener(BOT_SETUP_REQUEST_EVENT, this.onBotSetupRequest);
+      container.addEventListener(GROK_BOT_REQUEST_EVENT, this.onGrokBotRequest);
+      this.botSetupListenerEl = container;
+    }
 
     this.viewContainerEl = container;
     this.viewContainerEl.empty();
@@ -273,6 +389,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     const persist = (): void => this.tabWorkspace.persist(tabManager, tabStatePersistence);
     const refreshActiveTabPresentationIfInitialized = (): void => {
       if (!isTabWorkspaceInitialized()) return;
+      this.syncSessionsMode();
       this.updateTabBar();
       this.notifyConversationNavigationChanged();
       this.presentation.update();
@@ -425,6 +542,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   private buildViewLayout(containerEl: HTMLElement): DualPaneLayoutElements {
     const chatPanelEl = containerEl.createDiv({ cls: 'claudian-chat-panel' });
+    this.sessions.mountBotBar(chatPanelEl);
     this.tabContentEl = chatPanelEl.createDiv({ cls: 'claudian-tab-content-container' });
     this.presentation.mount(chatPanelEl);
 
@@ -458,13 +576,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       getTabs: () => this.getCompactTabManager(),
     });
 
-    this.newTabButtonEl = navActionsEl.createEl('button', {
-      cls: 'claudian-input-nav-btn claudian-new-tab-btn',
-      attr: { type: 'button' },
-    });
-    setIcon(this.newTabButtonEl, 'square-plus');
-    this.newTabButtonEl.setAttribute('aria-label', t('chat.tabNavigation.newTab'));
-    this.newTabButtonEl.addEventListener('click', () => this.requestNewTab());
+    if (!SINGLE_CONVERSATION_VIEW) {
+      this.newTabButtonEl = navActionsEl.createEl('button', {
+        cls: 'claudian-input-nav-btn claudian-new-tab-btn',
+        attr: { type: 'button' },
+      });
+      setIcon(this.newTabButtonEl, 'square-plus');
+      this.newTabButtonEl.setAttribute('aria-label', t('chat.tabNavigation.newTab'));
+      this.newTabButtonEl.addEventListener('click', () => this.requestNewTab());
+    }
 
     const newBtn = navActionsEl.createEl('button', {
       cls: 'claudian-input-nav-btn claudian-new-conversation-btn',
@@ -491,6 +611,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   private requestNewConversation(): void {
     void (async () => {
+      if (this.isBotOnly()) return this.startBotSession();
       await this.tabManager?.createNewConversation();
       this.sessions.invalidate();
     })().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
@@ -529,6 +650,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   /** New from the view (sidebar New, compact New tab) stays in the shown session's project. */
   async startNewConversation(): Promise<void> {
+    if (this.isBotOnly()) return this.startBotSession();
     if (this.layout.isWide) {
       await this.tabManager?.viewerSlot.startDraft(this.inheritedDraftSeed());
       return;
@@ -546,7 +668,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   /** The compact tab bar shows once the view holds two tabs, restored tabs included. */
   isTabBarVisible(): boolean {
-    return !this.layout.isWide && (this.tabManager?.getTabCount() ?? 0) >= 2;
+    return !SINGLE_CONVERSATION_VIEW && !this.layout.isWide && (this.tabManager?.getTabCount() ?? 0) >= 2;
   }
 
   refreshDualPaneLayout(): void {
@@ -596,6 +718,16 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   async createNewTab(): Promise<AssembledTabRuntime | null> {
+    if (this.isBotOnly()) {
+      await this.startBotSession();
+      return this.tabManager?.getActiveTab() ?? null;
+    }
+    if (SINGLE_CONVERSATION_VIEW) {
+      // One conversation per view: New starts a draft in place of the shown conversation.
+      await this.tabManager?.createNewConversation(this.inheritedDraftSeed());
+      this.sessions.invalidate();
+      return this.tabManager?.getActiveTab() ?? null;
+    }
     const tab = await this.tabManager?.createTab(null, undefined, { seed: this.inheritedDraftSeed() });
     if (!tab) return null;
     this.updateTabBarVisibility();
@@ -758,6 +890,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   notifyConversationListChanged(): void {
+    this.syncSessionsMode();
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.composer.invalidateSessionMentions();
       tab.composer.refreshProject();

@@ -151,6 +151,11 @@ function findComposerCommands(
   }));
 }
 
+/** The empty composer's hint, addressed to the Bot the chat is with. */
+export function composerPlaceholder(name = 'Obssistant'): string {
+  return t('chat.composer.placeholder', { name });
+}
+
 /** Owns the editable Markdown document; wikilink presentation is derived from its text. */
 export class ComposerEditor {
   readonly element: ComposerInputElement;
@@ -158,7 +163,7 @@ export class ComposerEditor {
   private view: EditorView | null = null;
   private readonly historyConfig = new Compartment();
   private readonly placeholderConfig = new Compartment();
-  private placeholderText = t('chat.composer.placeholder');
+  private placeholderText = composerPlaceholder();
   private ghostText: string | null = null;
   private destroyed = false;
   /** The host until the editor mounts, then CodeMirror's content element, which outlives editor teardown. */

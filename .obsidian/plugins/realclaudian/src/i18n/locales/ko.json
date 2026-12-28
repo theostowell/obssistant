@@ -11,7 +11,8 @@
     "confirm": "확인",
     "refresh": "새로고침",
     "retry": "다시 시도",
-    "none": "없음"
+    "none": "없음",
+    "loading": "Loading…"
   },
   "chat": {
     "queue": {
@@ -130,7 +131,7 @@
       "toolBlocked": "{tool} · 차단됨"
     },
     "composer": {
-      "placeholder": "변경 사항 요청, @로 파일 언급, /명령어 실행",
+      "placeholder": "{name}에게 메시지… @로 파일 언급, /명령어 실행",
       "message": "메시지",
       "dropImage": "여기에 이미지 놓기",
       "moreContext": "컨텍스트 항목 {count}개 더 표시",
@@ -138,6 +139,7 @@
       "moreItems": "+{count}개 더"
     },
     "welcome": {
+      "tagline": "Personal AI for Obsidian",
       "sunday": "즐거운 일요일 보내세요",
       "sundayNamed": "{name}님, 즐거운 일요일 보내세요",
       "monday": "즐거운 월요일 보내세요",
@@ -595,7 +597,8 @@
       "autoFailed": "비활성 세션을 자동으로 보관하지 못했습니다",
       "autoOne": "비활성 세션 {count}개를 자동으로 보관했습니다",
       "autoOther": "비활성 세션 {count}개를 자동으로 보관했습니다",
-      "nativeFailure": "{provider}에서 세션을 보관하거나 복원하지 못했습니다: {reason}"
+      "nativeFailure": "{provider}에서 세션을 보관하거나 복원하지 못했습니다: {reason}",
+      "nativeControlFailure": "{provider} could not update its session: {reason}"
     },
     "sessionTools": {
       "noSessions": "세션 없음",
@@ -764,6 +767,172 @@
         "discard": "버리기",
         "emptyHint": "프로젝트가 진행됨에 따라 Agent가 이 내용을 채워 넣습니다."
       }
+    },
+    "bots": {
+      "header": "Bots",
+      "newBotAction": "New Bot",
+      "openChat": "Open Bot Chat with {name}",
+      "actionsFor": "Actions for {name}",
+      "newSessionWith": "New side session with {name}",
+      "deleteConfirm": "Delete the Bot \"{name}\" and move its memory file to the trash? Its sessions are kept.",
+      "welcomeHint": "This is your one ongoing chat with {name}. Use /new or /compress to compact it and mark your progress, instead of starting over.",
+      "editor": {
+        "titleNew": "New Bot",
+        "titleEdit": "Edit Bot",
+        "name": "Name",
+        "nameDesc": "What you call the Bot.",
+        "namePlaceholder": "Obssistant",
+        "botTitle": "Title",
+        "botTitleDesc": "A short role shown under the name.",
+        "botTitlePlaceholder": "Vault assistant",
+        "description": "Description",
+        "descriptionDesc": "Who the Bot is and what it is for, in a sentence.",
+        "descriptionPlaceholder": "Lives in this vault and helps you think, write and organise.",
+        "soul": "Soul",
+        "soulDesc": "The Bot's persona and standing instructions, added to every session it runs.",
+        "openMemory": "Open memory",
+        "create": "Create Bot",
+        "nameRequired": "Give the Bot a name.",
+        "nameTaken": "A Bot named {name} already has a memory file. Choose another name."
+      },
+      "errors": {
+        "create": "Could not create the Bot.",
+        "update": "Could not save the Bot.",
+        "open": "Could not open the Bot Chat."
+      },
+      "openApp": "Open Obssistant",
+      "setup": {
+        "title": "Set up your Hermes bot",
+        "intro": "Your bot runs on Hermes. Put it on your own server and it keeps working while this computer is off, or run it on this computer.",
+        "step1": "1. Where it runs",
+        "step2": "2. Your bot",
+        "checking": "Checking for Hermes…",
+        "noProvider": "Obssistant couldn't reach its Hermes connection. Reload the plugin and try again.",
+        "notInstalled": "Hermes isn't installed on this computer yet.",
+        "unavailable": "Hermes is installed, but its chat server didn't pass its check. Usually no model is set up yet: run hermes model in a terminal, then check again.",
+        "ready": "Hermes is installed and ready.",
+        "installNote": "This is the lean install: Hermes' core and chat server, without the browser tools or the Desktop app (about 1 GB). The installer may ask you questions in the terminal. When it finishes, run hermes model to pick a model, then check again.",
+        "runInstaller": "Run installer in Terminal",
+        "checkAgain": "Check again",
+        "profile": "Profile id",
+        "profileDesc": "The Hermes profile's name (hermes -p <id>): lowercase letters, digits and dashes.",
+        "profileInvalid": "Use lowercase letters, digits and dashes for the profile id, starting with a letter or digit.",
+        "soulDesc": "Who the bot is and how it behaves. Saved as the profile's SOUL.md; you can edit it any time from the bot's menu.",
+        "folder": "Works in: {path}",
+        "noFolder": "This vault has no folder on disk, so a bot can't be rooted in it.",
+        "create": "Create bot",
+        "creating": "Creating…",
+        "created": "{name} is ready. Say hello in its Bot Chat.",
+        "open": "Set up your Hermes bot",
+        "openGrok": "Use my Grok Bots",
+        "welcome": "This vault has no bot yet. Set one up for a Bot Chat that never resets, plus throwaway sub-sessions.",
+        "command": "Set up Hermes bot",
+        "connectServer": "Connect to a server",
+        "serverDesc": "Enter the address you use for SSH. Your bot runs on that server, and nothing gets installed on this computer.",
+        "serverAddress": "SSH address",
+        "serverFolder": "Vault folder on the server",
+        "serverFolderNote": "The bot works in the server's own copy of your vault. Keep that folder in sync with Obsidian Sync (Obsidian Headless), Git or Syncthing.",
+        "serverSetupNote": "New server, or one without Hermes? Set it up once in a terminal: it lets this computer sign in, installs Hermes, asks you to pick a model and creates the folder. Then choose Connect again.",
+        "serverSetupRun": "Set up this server in Terminal",
+        "serverSetupCopy": "Copy setup command",
+        "serverFolderEmpty": "{path} on the server is empty, so your bot can't see your notes yet. Sync your vault into it with Obsidian Sync (Obsidian Headless), Git or Syncthing.",
+        "useThisComputer": "Use this computer instead",
+        "connect": "Connect",
+        "connecting": "Connecting to the server…",
+        "serverConnected": "Connected to {server}. Bots found there: {count}.",
+        "serverReady": "Connected to Hermes on {server}.",
+        "runsOn": "Runs on",
+        "thisComputer": "This computer"
+      },
+      "profile": {
+        "unavailable": "The bot's provider isn't available.",
+        "soul": "{name}'s soul",
+        "soulDesc": "SOUL.md of the Hermes profile {profile}: who the bot is and how it behaves. Takes effect from its next session.",
+        "memory": "{name}'s memory",
+        "memoryDesc": "MEMORY.md of the Hermes profile {profile}: what the bot remembers. Hermes reads it when a session starts, so edits apply from the next session or compaction.",
+        "user": "What {name} knows about you",
+        "userDesc": "USER.md of the Hermes profile {profile}. Hermes reads it when a session starts.",
+        "menuSoul": "Soul",
+        "menuMemory": "Memory",
+        "menuUser": "About you",
+        "openNote": "Open vault note"
+      },
+      "status": {
+        "ready": "Ready · {model}",
+        "notInstalled": "Hermes isn't installed",
+        "missing": "Hermes no longer has the profile {profile}",
+        "noModel": "Needs attention: no model set. Run hermes model.",
+        "signedOut": "Needs attention: sign in to {provider} again",
+        "missingConfig": "Needs attention: provider not configured. Run hermes model.",
+        "providerAuth": "Needs attention: sign in again for this profile",
+        "quota": "Needs attention: quota or balance used up",
+        "blocked": "Needs attention: blocked. See its last message.",
+        "unknown": "Status unknown: {message}",
+        "badge": "Needs attention",
+        "check": "Check status"
+      },
+      "model": {
+        "menu": "Model…",
+        "title": "{name}'s model",
+        "desc": "The default model of the Hermes profile {profile}, from the providers it is signed in to. New sessions start with it; a chat keeps the model picked in its own model menu.",
+        "loading": "Loading models…",
+        "current": "Uses {model} now.",
+        "unset": "No model is set yet.",
+        "none": "This profile isn't signed in to any provider yet. Set one up in Terminal.",
+        "provider": "Provider",
+        "model": "Model",
+        "signedOut": "{provider} (signed out)",
+        "setupInTerminal": "Set up model and sign-in in Terminal",
+        "terminalOpened": "Answer Hermes' questions in Terminal, then check {name}'s status.",
+        "saved": "{name} now uses {model}.",
+        "failed": "Could not change the model."
+      },
+      "duplicate": {
+        "menu": "Duplicate",
+        "working": "Copying {name}…",
+        "name": "{name} (copy)",
+        "done": "Created {name}.",
+        "failed": "Could not duplicate the Bot."
+      },
+      "delete": {
+        "menu": "Delete Bot…",
+        "confirm": "Delete the Bot “{name}” for good? Its Hermes profile “{profile}” is deleted with its soul, memory, skills and every session, its Bot Chat included, in Hermes Desktop too. This cannot be undone.",
+        "action": "Delete Bot",
+        "running": "{name} is still working. Stop its sessions, then delete it.",
+        "done": "Deleted {name}.",
+        "failed": "Could not delete the Bot."
+      },
+      "roster": {
+        "pin": "Pin to top",
+        "unpin": "Unpin",
+        "hide": "Hide Bot",
+        "show": "Show Bot",
+        "showHidden": "Show hidden Bots ({count})",
+        "hideHidden": "Hide hidden Bots",
+        "pinned": "pinned",
+        "hidden": "hidden",
+        "hiddenTag": "Hidden",
+        "failed": "Could not change the Bot."
+      },
+      "thisDevice": "This device",
+      "grok": {
+        "off": "Grok Bot에 로그인되어 있지 않습니다. 설정 → Grok Bots에서 로그인하세요.",
+        "unsupported": "Grok Bot 앱의 로그인은 Mac에서만 사용할 수 있습니다. 설정 → Grok Bots에서 로그인하세요.",
+        "notInstalled": "이 Mac에서 로그인된 Grok Bot 앱을 찾을 수 없습니다. 설치하고 로그인한 뒤 다시 시도하세요.",
+        "keychain": "macOS 키체인에서 Grok Bot 앱의 로그인 정보를 읽을 수 없습니다. Bot 메뉴에서 상태를 확인하고 접근을 허용하세요.",
+        "signedOut": "Grok Bot 로그인이 만료되었습니다. 설정 → Grok Bots에서 다시 로그인하세요. Grok Bot 앱의 로그인을 사용한다면 앱을 열고 로그인하세요.",
+        "unreachable": "Grok Bot이 요청을 받지 않았습니다: {message}",
+        "missing": "이 Bot은 더 이상 Grok Bot 앱에 없습니다.",
+        "unconfirmed": "메시지가 도착했는지 확인할 수 없습니다. 다시 보내기 전에 채팅을 확인하세요.",
+        "noReplyYet": "아직 답장이 없습니다. Grok Bot이 답하면 여기에 표시됩니다.",
+        "cloudOnly": "Grok Bot은 클라우드에서 실행되어 이 보관함의 노트를 열 수 없습니다. Bot에게 보여 줄 텍스트를 선택하거나 붙여 넣으세요.",
+        "chatOnly": "Grok Bot은 자신의 채팅에서만 답합니다.",
+        "noCompact": "Grok Bot은 스스로 기억을 관리하므로 여기서 압축할 것이 없습니다.",
+        "openApp": "이 항목에 답하려면 Grok Bot 앱을 여세요.",
+        "voiceCall": "음성 통화",
+        "welcomeHint": "Grok Bot 앱과 같은 {name} 채팅입니다. 클라우드에서 실행되므로 보여 줄 노트 텍스트를 선택하거나 붙여 넣으세요.",
+        "signInTimeout": "시간 내에 로그인이 완료되지 않았습니다. 다시 시도하세요."
+      }
     }
   },
   "inlineEdit": {
@@ -797,11 +966,26 @@
     "tabs": {
       "general": "일반",
       "providers": "제공자",
-      "skills": "스킬"
+      "skills": "스킬",
+      "hermes": "Hermes",
+      "advanced": "Advanced",
+      "bots": "Bots",
+      "grok": "Grok Bots"
     },
     "providerSettings": {
       "unavailable": "제공자 설정을 사용할 수 없습니다.",
       "loadFailed": "제공자 설정을 불러올 수 없습니다: {message}"
+    },
+    "bots": {
+      "heading": "Bots",
+      "sessions": {
+        "name": "Sessions",
+        "desc": "Off shows your Bots, each with its Bot Chat and its sub-sessions. On adds the Sessions and Projects lists."
+      },
+      "progress": {
+        "name": "Marking progress",
+        "desc": "In a Bot Chat, /new and /compress compact the conversation instead of starting over, so the Bot keeps its thread. Use /side for a quick aside that is not saved."
+      }
     },
     "display": "표시",
     "conversations": "대화",
@@ -1143,6 +1327,51 @@
         "desc": "Grok Build에만 전달되는 환경 변수입니다. 사용자 지정 모델의 비밀 값은 이 제공자 범위에 남아 있으며 네이티브 구성에서 env_key로 참조됩니다."
       }
     },
+    "hermes": {
+      "description": "Obssistant는 Hermes Agent 위에서 실행됩니다. 이 패널은 보관소를 하나의 Hermes 프로필에 연결합니다. 모델, 메모리, 스킬은 Hermes에 남습니다.",
+      "cliPathHint": "Obssistant는 \"hermes acp\"를 실행합니다. PATH의 \"hermes\" 명령을 쓰려면 비워 두세요.",
+      "check": "설치 확인",
+      "checking": "Hermes 확인 중…",
+      "ready": "Hermes가 설치되어 있고 ACP 서버가 준비되었습니다.",
+      "notInstalled": "Hermes를 찾지 못했습니다. 설치한 뒤 다시 확인하세요.",
+      "acpUnavailable": "Hermes는 설치되어 있지만 ACP 서버가 시작되지 않았습니다. 자세한 내용은 터미널에서 \"hermes acp --check\"를 실행하세요.",
+      "checkFailed": "Hermes 설치를 확인하지 못했습니다.",
+      "install": "Hermes 설치",
+      "installModal": {
+        "title": "Hermes Agent 설치",
+        "intro": "터미널에서 다음을 실행하세요. Hermes와 명령줄 도구, Python 환경이 설치됩니다.",
+        "leanLabel": "간단 설치(권장, 1GB 미만):",
+        "leanNote": "설치 프로그램은 Chromium과 데스크톱 앱을 건너뜁니다. Hermes의 브라우저 도구가 필요할 때만 나중에 설치하세요.",
+        "modelIntro": "그다음 프로필에서 사용할 모델을 고르세요:",
+        "finish": "설치했나요? 이 창을 닫고 설치 확인을 누르세요.",
+        "docs": "Hermes 문서",
+        "copy": "복사",
+        "copied": "명령을 클립보드에 복사했습니다.",
+        "copyFailed": "명령을 복사하지 못했습니다. 직접 선택해 복사하세요."
+      },
+      "profile": {
+        "name": "연결된 프로필",
+        "desc": "이 보관소가 연결할 Hermes 프로필입니다. 비워 두면 Hermes 기본 프로필을 사용합니다.",
+        "placeholder": "기본"
+      },
+      "environment": {
+        "name": "Hermes 환경 변수",
+        "desc": "Hermes에만 전달되는 환경 변수(예: HERMES_HOME)."
+      },
+      "files": {
+        "name": "Profile files",
+        "desc": "The connected profile's soul, memory and what it knows about you. Hermes reads them when a session starts.",
+        "editorDesc": "Stored in the Hermes profile {profile}. Takes effect from the next session or compaction."
+      },
+      "update": "Update Hermes",
+      "updateFailed": "Could not open Terminal to update Hermes: {message}",
+      "remotes": {
+        "name": "Remote Hermes",
+        "desc": "Servers whose bots you can use, one per line: a name, the SSH destination and the vault's folder on that machine, such as \"vps root@box.example.ts.net /root/vault\". Obssistant connects over SSH with the keys in your SSH agent. New Bot → Connect to a server adds one for you."
+      },
+      "serverReady": "Using Hermes on {server}. Nothing needs installing on this computer.",
+      "serverUnreachable": "Could not reach Hermes on {server}: {message}"
+    },
     "antigravity": {
       "environment": {
         "name": "Antigravity 환경 변수",
@@ -1172,6 +1401,20 @@
       }
     },
     "skills": {
+      "folder": {
+        "heading": "Skills folder",
+        "name": "Skills folder",
+        "desc": "The vault folder skills are pulled from. Leave empty for .agents/skills. Obssistant links .agents/skills and .claude/skills to it, so Claude Code, Codex and Grok all use the same skills.",
+        "placeholder": ".agents/skills",
+        "bundled": {
+          "name": "Official Obsidian skills",
+          "desc": "Install the official Obsidian skills (Markdown, Bases, Canvas, CLI and more) into the skills folder and keep them updated. Skills you edit are left alone."
+        },
+        "apply": "Apply",
+        "applied": "Skills folder ready: {root}",
+        "blocked": "{paths} is a folder, so Obssistant did not link it to {root}. Move its skills into {root}, or use Sync below.",
+        "failed": "Could not set up the skills folder: {message}"
+      },
       "subTabs": {
         "claude": "Claude Code",
         "shared": "기타 제공자"
@@ -1266,6 +1509,80 @@
         "desc": "선택적 고급 설정입니다. 비워 두면 가능한 경우 WSL 작업 공간 경로에서 배포판을 추론하고, 그렇지 않으면 기본 WSL 배포판을 사용합니다."
       },
       "wslWindowsPath": "WSL 모드에서는 Windows 실행 파일 경로가 아니라 Linux 명령어 또는 Linux 절대 경로를 입력해야 합니다."
+    },
+    "otherPlugins": "Other plugins",
+    "botsTab": {
+      "intro": "Each Bot is a Hermes profile with its own model, personality and memory. Changes here are saved in Hermes, so Hermes Desktop and the hermes command see them too.",
+      "empty": "No Bots yet.",
+      "new": "New Bot",
+      "open": "Settings",
+      "openLabel": "{name} settings",
+      "back": "All Bots",
+      "checking": "Checking…",
+      "status": "Status",
+      "model": "Model",
+      "behaviour": "Behaviour",
+      "loading": "Loading the Bot’s Hermes settings…",
+      "loadFailed": "Could not read this Bot’s Hermes settings: {message}",
+      "saveFailed": "Hermes did not save the change: {message}",
+      "personality": {
+        "name": "Personality",
+        "desc": "A voice Hermes adds on top of the Bot’s soul, for every reply.",
+        "none": "None"
+      },
+      "reasoning": {
+        "name": "Show reasoning",
+        "desc": "Shows the model’s thinking in replies, when the model shares it."
+      },
+      "memory": {
+        "name": "Persistent memory",
+        "desc": "Remembers facts and preferences from one chat to the next, in its Memory file."
+      },
+      "userProfile": {
+        "name": "Learns about you",
+        "desc": "Notes what it learns about you, in its About you file."
+      },
+      "compression": {
+        "name": "Auto-compress long chats",
+        "desc": "Summarises the start of a long chat as it nears the model’s limit, so the chat can carry on."
+      },
+      "maxSteps": {
+        "name": "Max agent steps",
+        "desc": "The most tool calls the Bot makes for one message. Leave blank for Hermes’ default.",
+        "placeholder": "Hermes default",
+        "invalid": "Enter a whole number above 0, or leave it blank for Hermes’ default."
+      },
+      "workingFolder": {
+        "name": "Working folder",
+        "vault": "Its tools work in this vault.",
+        "other": "Its tools work in {path}, not in this vault.",
+        "unset": "No folder is set, so its tools work wherever Hermes starts.",
+        "reset": "Use this vault"
+      },
+      "files": "Files",
+      "filesDesc": "Hermes reads these at the start of each chat.",
+      "manage": "Manage",
+      "edit": "Edit name and description…"
+    },
+    "approvalMode": {
+      "name": "Approval mode for new chats",
+      "desc": "Ask asks before edits and risky commands, Accept edits changes files without asking, and YOLO accepts everything. A chat that is open keeps its own mode; change it from the chat toolbar."
+    },
+    "grokTab": {
+      "intro": "Grok Bot의 Bot들과 각자의 실제 채팅에서 대화하세요. Bot은 클라우드에서 실행되며 이 보관함을 열 수 없습니다. 비공식 연결이라 Grok Bot 업데이트로 작동하지 않을 수 있습니다.",
+      "signedOut": "로그인되지 않았습니다.",
+      "signIn": "로그인",
+      "signInAgain": "다시 로그인",
+      "useApp": "Grok Bot 앱의 로그인 사용",
+      "check": "연결 확인",
+      "signOut": "로그아웃",
+      "waiting": "브라우저에서 로그인을 완료하세요…",
+      "openPage": "로그인 페이지 열기",
+      "cancelled": "로그인을 취소했습니다.",
+      "checking": "Grok Bot 확인 중…",
+      "connected": "로그인됨. 찾은 Bot: {count}.",
+      "connectedApp": "Grok Bot 앱을 통해 로그인됨. 찾은 Bot: {count}.",
+      "signOutConfirm": "로그아웃하고 이 보관함에서 Grok Bot을 제거할까요? Bot과 채팅은 Grok Bot에 남습니다. 여기서 지정한 이름과 노트는 제거됩니다."
     }
   }
 }

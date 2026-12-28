@@ -23,7 +23,6 @@ import type { SessionInteractions } from '@/features/chat/interactions/SessionIn
 import type { LinkedContentController } from '@/features/chat/linked-content';
 import type { NavigationController } from '@/features/chat/navigation/NavigationController';
 import type { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
-import type { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -118,8 +117,8 @@ export interface TabUIComponents {
   /** Toolbar menus; Escape closes an open one before it can cancel a turn. */
   readonly toolbarMenus: ToolbarMenus;
   readonly navigationSidebar: NavigationSidebar;
-  /** The conversation's project in the composer info row. */
-  readonly projectChip: ProjectChip;
+  /** Re-reads the conversation's project: its chip in the info row, and the Bot the composer's hint names. */
+  readonly refreshProject: () => void;
 }
 
 /**

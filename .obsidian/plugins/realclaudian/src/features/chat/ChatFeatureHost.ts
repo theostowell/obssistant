@@ -11,6 +11,7 @@ import type {
   ProjectReader,
   StoredChatModelSelection,
 } from '@/core/types';
+import type { BotStatusReader } from '@/features/chat/bots/BotStatusBoard';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import type { ChatExecutionPersistence } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -73,6 +74,14 @@ export interface ChatViewHost extends ChatViewRefreshHost, TabManagerViewHost {
   getCompactTabManager(): ChatTabManagerHost | null;
   /** Starts a new conversation the active layout's way: a slot draft when wide, else a new tab. */
   startNewConversation(): Promise<void>;
+  /** Sessions off: the view shows the Bots, and New must go through `startBotSession`. */
+  isBotOnly(): boolean;
+  /** New while Bot-only: starts a sub-session of the shown Bot, keeping its Bot Chat as it is. */
+  startBotSession(): Promise<void>;
+  /** Opens the bot setup (check or install Hermes, then create the vault's bot). */
+  openBotSetup(): void;
+  /** Shows the vault's Bot if the view shows none; for when the vault's first Bots arrive. */
+  landOnBot(): void;
   focusActiveInput(): void;
   /** Whether the compact tab bar is shown, counting restored tabs that are not assembled yet. */
   isTabBarVisible(): boolean;
@@ -114,6 +123,8 @@ export interface ChatFeatureHost extends FeatureHost {
   deleteConversation(id: string): Promise<void>;
   /** The single owner of user archive, restore, pin, and delete intents. */
   readonly conversationLifecycle: ConversationLifecycle;
+  /** Each Bot's status: ready, or why it needs attention. */
+  readonly botStatus: BotStatusReader;
   renameConversation(id: string, title: string): Promise<void>;
   /** Completes generation atomically; null records failure. A changed title takes precedence. */
   completeConversationTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void>;

@@ -26,6 +26,7 @@ export class ChatViewPublisher {
     const layoutChanged = settings.enableDualPane !== previous.enableDualPane || settings.dualPaneSide !== previous.dualPaneSide;
     const commandsChanged = JSON.stringify(settings.hiddenCommands) !== JSON.stringify(previous.hiddenCommands);
     const sessionsChanged = settings.enableAutoTitleGeneration !== previous.enableAutoTitleGeneration
+      || settings.enableSessions !== previous.enableSessions
       || settings.sessionManagerOrganization !== previous.sessionManagerOrganization
       || settings.sessionManagerSort !== previous.sessionManagerSort
       || JSON.stringify(settings.projectOrder) !== JSON.stringify(previous.projectOrder)

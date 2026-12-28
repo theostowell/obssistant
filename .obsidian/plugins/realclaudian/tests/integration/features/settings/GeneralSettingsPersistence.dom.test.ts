@@ -18,10 +18,10 @@ afterEach(() => document.body.replaceChildren());
 const cases = [
   ['chatViewPlacement', 'settings.chatViewPlacement.name', 'right-sidebar', 'main-tab'],
   ['chatFontScale', 'settings.chatFontScale.name', 100, 90],
+  ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name', true, false],
   ['enableZenMode', 'settings.enableZenMode.name', true, false],
   ['enableDualPane', 'settings.enableDualPane.name', true, false],
   ['dualPaneSide', 'settings.dualPaneSide.name', 'right', 'left'],
-  ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name', true, false],
   ['enableAutoScroll', 'settings.enableAutoScroll.name', true, false],
   ['deferMathRenderingDuringStreaming', 'settings.deferMathRenderingDuringStreaming.name', true, false],
   ['expandFileEditsByDefault', 'settings.expandFileEditsByDefault.name', false, true],
@@ -65,6 +65,13 @@ describe.each(['persist-failure', 'publish-failure', 'success'] as const)('%s', 
     expect(await axe(current.closest<HTMLElement>('.setting-item')!)).toHaveNoViolations();
   });
 });
+
+// Claudian's upstream tabs and settings layout keep working with the Obssistant policies off.
+vi.mock('@/core/obssistant/policy', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/obssistant/policy')>(),
+  SINGLE_CONVERSATION_VIEW: false,
+  OBSSISTANT_SETTINGS_LAYOUT: false,
+}));
 
 describe('send-key description', () => {
   it.each(['persist-failure', 'success'] as const)('describes the committed send-key mode after a %s toggle', async phase => {

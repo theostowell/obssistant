@@ -1,3 +1,4 @@
+import { isProfileBot } from '@/core/bots/botChat';
 import { equalPlainData } from '@/utils/plainData';
 
 import type { ProviderSessionSnapshot } from '../../core/execution';
@@ -370,6 +371,9 @@ export class ConversationRepository {
     if (this.deletedConversations.has(id)) {
       throw new Error(`Conversation was deleted in this session: ${id}`);
     }
+    // A session already shown (two overlapping syncs adopting it, say) keeps its one view rather than gaining a twin.
+    const existing = this.recordsById.get(id);
+    if (existing) return this.#snapshot(existing);
     const providerSettings =
       this.deps.providerSettings.getProviderSettingsSnapshot(
         settings,
@@ -380,6 +384,7 @@ export class ConversationRepository {
       settings,
       options?.selectedModel ?? providerSettings.model,
     ) ?? undefined;
+    const providerState = this.#profileProviderState(providerId, options?.projectId);
     const conversation: Conversation = {
       id,
       providerId,
@@ -396,6 +401,7 @@ export class ConversationRepository {
         ? { projectId: options.projectId }
         : {}),
       ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
+      ...(providerState ? { providerState } : {}),
     };
 
     this.metadataTargets.set(conversation.id, 'device');
@@ -637,6 +643,15 @@ export class ConversationRepository {
       }
       return Object.keys(patch).length > 0 ? patch : null;
     });
+  }
+
+  /** A Bot's conversation is a session of the Bot's own provider profile, whichever profile the provider is connected to. */
+  #profileProviderState(providerId: ProviderId, projectId: string | undefined): Record<string, unknown> | undefined {
+    if (projectId === undefined || !this.#isLiveProject(projectId)) return undefined;
+    const project = this.deps.projects?.get(projectId);
+    if (!isProfileBot(project) || project.bot.profile.providerId !== providerId) return undefined;
+    if (!this.deps.providers.getRegisteredProviderIds().includes(providerId)) return undefined;
+    return this.deps.providers.getConversationHistoryService(providerId).buildProfileProviderState?.(project.bot.profile.name);
   }
 
   #isLiveProject(projectId: string): boolean {

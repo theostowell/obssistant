@@ -26,6 +26,8 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     get sessionRuntimes() { return unconfiguredCapability(); },
     get chatModelSelection() { return unconfiguredCapability(); },
     get conversationLifecycle() { return unconfiguredCapability(); },
+    // No Bot has been checked: the roster shows no status until a test supplies one.
+    botStatus: { get: () => ({ profile: null, attention: null }), check: async () => undefined },
     get executionPersistence() { return unconfiguredCapability(); },
     get projects() { return unconfiguredCapability(); },
     bindSessionTools: unconfiguredCapability,

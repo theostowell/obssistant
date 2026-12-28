@@ -1,4 +1,31 @@
 /**
+ * The persona that makes a project a Bot (Hermes Bot Mode): a named agent whose project instructions are its soul and
+ * whose memory file is its own. Its canonical conversation is the member session titled `BOT_CHAT_TITLE`.
+ */
+export interface BotPersona {
+  /** One-line role shown under the Bot's name, such as "Vault assistant". */
+  readonly title: string;
+  /** Who the Bot is and what it is for; shown on its welcome screen and given to it as part of its identity. */
+  readonly description: string;
+  /**
+   * The provider profile this Bot is (Hermes `-p <name>`). The provider owns its soul, memory and sessions, and the
+   * Bot's own instructions and memory file go unused. Absent for a Bot from before profiles.
+   */
+  readonly profile?: BotProfileLink;
+  /**
+   * Left out of the Bots list, as Hermes Desktop's "Hide Bot" does. Only the list changes: the Bot keeps working, and
+   * its open chats stay open.
+   */
+  readonly hidden?: boolean;
+}
+
+/** Which provider profile a Bot is. */
+export interface BotProfileLink {
+  readonly providerId: string;
+  readonly name: string;
+}
+
+/**
  * A group of sessions working toward one goal; membership lives on each conversation's `projectId` and is written
  * through the conversation owner. Deleting a record leaves member ids in place; they resolve to no project.
  */
@@ -15,6 +42,8 @@ export interface ProjectRecord {
   /** Hidden from the active session list with its archived members; an archived project is never pinned. */
   readonly isArchived: boolean;
   readonly createdAt: number;
+  /** Present when the project is a Bot; its sessions then belong to that Bot. */
+  readonly bot?: BotPersona;
 }
 
 export interface ProjectCreateInput {
@@ -28,6 +57,8 @@ export interface ProjectCreateInput {
   readonly memoryPath: string;
   /** Obsidian icon id; omitted or empty keeps the default folder. */
   readonly icon?: string;
+  /** Creates the project as a Bot with this persona. */
+  readonly bot?: BotPersona;
 }
 
 export interface ProjectUpdatePatch {
@@ -41,6 +72,8 @@ export interface ProjectUpdatePatch {
   readonly memoryPath?: string;
   /** Replaces the icon id; null or empty restores the default folder. */
   readonly icon?: string | null;
+  /** Replaces a Bot's persona; ignored for a project that is not a Bot. */
+  readonly bot?: BotPersona;
 }
 /**
  * Live project records. A conversation's `projectId` is meaningful only when `get` resolves it; null means no
@@ -59,6 +92,8 @@ export interface ProjectMutations {
   update(id: string, patch: ProjectUpdatePatch): Promise<void>;
   /** Pinning an archived project is ignored. */
   setPinned(id: string, pinned: boolean): Promise<void>;
+  /** Hides a Bot from the Bots list or shows it again; ignored for a project that is not a Bot. */
+  setBotHidden(id: string, hidden: boolean): Promise<void>;
   /** Archiving also unpins. Members keep their own archive state; the conversation lifecycle archives them. */
   setArchived(id: string, archived: boolean): Promise<void>;
   /**

@@ -1,0 +1,48 @@
+/* Hermes connection: the one action row that installs and verifies the backend. */
+.claudian-hermes-connection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -4px 0 20px;
+}
+
+.claudian-hermes-status {
+  min-height: 1.2em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-hermes-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.claudian-hermes-install-modal .claudian-hermes-install-label {
+  margin: 16px 0 6px;
+  font-weight: var(--font-semibold);
+}
+
+.claudian-hermes-install-command {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+
+.claudian-hermes-install-command code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: transparent;
+  font-size: var(--font-ui-small);
+}
+
+.claudian-hermes-install-copy {
+  flex: none;
+}

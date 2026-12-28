@@ -1,0 +1,451 @@
+/*
+ * Obssistant brand layer: the purple accent, Bot marks, the Bot-aware welcome and the Bots roster.
+ * Visual only; it restyles Claudian's existing elements and adds styles for the Bot elements.
+ */
+
+.claudian-container {
+  --claudian-user-bubble: rgb(var(--claudian-brand-rgb), 0.12);
+  --claudian-user-bubble-border: rgb(var(--claudian-brand-rgb), 0.28);
+}
+
+/* User messages: a soft brand-tinted bubble */
+.claudian-message-user > .claudian-message-content {
+  background: var(--claudian-user-bubble);
+  border: 1px solid var(--claudian-user-bubble-border);
+  border-radius: 12px;
+}
+
+/*
+ * Obssistant purple is the accent whichever provider runs the Bot. Claudian recolours `--claudian-brand` per
+ * provider (Claude orange, Codex black...); only the provider logo keeps that colour here.
+ */
+body .claudian-container[data-provider],
+body .claudian-inline-input-container[data-provider],
+body .claudian-inline-menu-layer[data-provider] {
+  --claudian-brand: var(--claudian-obssistant-purple);
+  --claudian-brand-rgb: var(--claudian-obssistant-purple-rgb);
+}
+
+/* Composer: always bordered in Obssistant purple, stronger with a ring while typing */
+.claudian-input-wrapper {
+  --claudian-input-wrapper-border-color: rgb(var(--claudian-obssistant-purple-rgb), 0.45);
+}
+
+.claudian-input-wrapper:focus-within {
+  --claudian-input-wrapper-border-color: rgb(var(--claudian-obssistant-purple-rgb), 0.8);
+  --claudian-input-wrapper-box-shadow: 0 0 0 2px rgb(var(--claudian-obssistant-purple-rgb), 0.16);
+}
+
+/* The side-chat preview keeps its own colour */
+.claudian-input-wrapper.claudian-input-side-chat-preview {
+  --claudian-input-wrapper-border-color: var(--claudian-side-chat);
+  --claudian-input-wrapper-box-shadow: 0 0 0 1px var(--claudian-side-chat);
+}
+
+/* Bot marks */
+.claudian-bot-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--claudian-bot-avatar-size);
+  height: var(--claudian-bot-avatar-size);
+
+  /* Bot icons drawn in the text colour stay at full strength inside muted buttons. */
+  color: var(--text-normal);
+}
+
+.claudian-bot-avatar svg {
+  display: block;
+  overflow: visible;
+}
+
+.claudian-bot-avatar-body {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+}
+
+/* A profile's own picture, shown once it loads; the drawn square stays until then, and if it fails. */
+.claudian-bot-avatar-image {
+  display: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 23%;
+  transform-origin: 50% 90%;
+}
+
+.claudian-bot-avatar.has-image svg {
+  display: none;
+}
+
+.claudian-bot-avatar.has-image .claudian-bot-avatar-image {
+  display: block;
+}
+
+.claudian-bot-avatar.is-working .claudian-bot-avatar-image,
+.claudian-bot-avatar.is-working .claudian-bot-avatar-body {
+  animation: claudian-bot-bob 1.4s ease-in-out infinite;
+}
+
+@keyframes claudian-bot-bob {
+  0%,
+  100% { transform: translateY(0); }
+  50% { transform: translateY(-4%); }
+}
+
+/* Welcome: the Bot's face over the greeting, as in the original Obssistant design */
+.claudian-welcome {
+  gap: 10px;
+}
+
+.claudian-welcome-avatar {
+  margin-bottom: 6px;
+}
+
+.claudian-welcome .claudian-welcome-greeting {
+  color: var(--text-normal);
+}
+
+.claudian-welcome-copy {
+  max-width: 340px;
+  font-size: calc(14 * var(--claudian-font-px));
+  color: var(--text-muted);
+}
+
+.claudian-welcome-hint {
+  max-width: 320px;
+  font-size: calc(12 * var(--claudian-font-px));
+  color: var(--text-faint);
+}
+
+/* Bots roster in the session manager */
+.claudian-session-group-header--bot .claudian-session-bot-open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.claudian-session-bot-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+  text-align: start;
+}
+
+.claudian-session-bot-text .claudian-session-group-label {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-session-bot-title {
+  overflow: hidden;
+  font-size: calc(11 * var(--claudian-font-px));
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Pinned to the top of the Bots list, or hidden from it (listed dimmed while hidden Bots are shown). */
+.claudian-session-bot-pin {
+  display: inline-flex;
+  margin-inline-start: 4px;
+  color: var(--text-faint);
+  vertical-align: middle;
+}
+
+.claudian-session-bot-pin svg {
+  width: 11px;
+  height: 11px;
+}
+
+.claudian-session-bot-hidden-tag {
+  margin-inline-start: 6px;
+  font-size: calc(10 * var(--claudian-font-px));
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.claudian-session-group-header--hidden-bot .claudian-session-bot-open {
+  opacity: 0.6;
+}
+
+/* A Bot's status under its name: a dot, and "Needs attention" when the user has to act. */
+.claudian-session-bot-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: calc(11 * var(--claudian-font-px));
+  color: var(--text-muted);
+}
+
+.claudian-session-bot-status-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.claudian-session-bot-status--good .claudian-session-bot-status-dot {
+  background: var(--color-green);
+}
+
+.claudian-session-bot-status--warn .claudian-session-bot-status-dot {
+  background: var(--color-orange);
+}
+
+.claudian-session-bot-status--bad .claudian-session-bot-status-dot {
+  background: var(--color-red);
+}
+
+.claudian-session-bot-status--warn .claudian-session-bot-status-text {
+  color: var(--color-orange);
+}
+
+.claudian-session-bot-status--bad .claudian-session-bot-status-text {
+  color: var(--color-red);
+}
+
+.claudian-session-bot-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The full reason: read out as the row's description, shown on hover. */
+.claudian-session-bot-status-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Bot bar: the view's top row of Bots; the picked Bot's Bot Chat is the root, its sessions are listed below */
+/*
+ * Obsidian pads the view (--size-4-3 at the sides and top), so the bar bleeds through that padding to give a
+ * full-width divider under the header, and pads back in so the first mark lines up with the composer's left edge.
+ */
+.claudian-bot-bar {
+  --claudian-bot-bar-bleed: var(--size-4-3);
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-1);
+  margin: calc(-1 * var(--claudian-bot-bar-bleed)) calc(-1 * var(--claudian-bot-bar-bleed)) 0;
+  padding: var(--size-4-2) var(--claudian-bot-bar-bleed);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* The chat panel clips its contents; let the bar's bleed (and only that much) show through. */
+.claudian-container .claudian-chat-panel {
+  overflow: clip;
+  overflow-clip-margin: var(--size-4-3);
+}
+
+/* The same full-width divider between the chat and the input area; it goes when a full-height panel hides the chat. */
+.claudian-tab-content-container {
+  --claudian-bot-bar-bleed: var(--size-4-3);
+
+  margin: 0 calc(-1 * var(--claudian-bot-bar-bleed));
+  padding: 0 var(--claudian-bot-bar-bleed);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* Wide: only the view's outer edge bleeds; the inner edge meets the session sidebar's resizer. */
+.claudian-wide-session-layout .claudian-tab-content-container,
+.claudian-wide-session-layout .claudian-bot-bar {
+  margin-right: 0;
+  padding-right: 0;
+}
+
+.claudian-wide-session-layout.claudian-session-sidebar-left .claudian-tab-content-container,
+.claudian-wide-session-layout.claudian-session-sidebar-left .claudian-bot-bar {
+  margin-right: calc(-1 * var(--claudian-bot-bar-bleed));
+  margin-left: 0;
+  padding-right: var(--claudian-bot-bar-bleed);
+  padding-left: 0;
+}
+
+/* Bots on one machine share a faint outline (shown only when there is more than one machine). */
+.claudian-bot-bar-group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-1);
+  padding: 2px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 13px;
+}
+
+.claudian-bot-bar:empty {
+  display: none;
+}
+
+.claudian-bot-bar .claudian-bot-bar-item,
+.claudian-bot-bar .claudian-bot-bar-item:hover,
+.claudian-bot-bar .claudian-bot-bar-item:active,
+.claudian-bot-bar .claudian-bot-bar-item:focus {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-bot-bar .claudian-bot-bar-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-bot-bar .claudian-bot-bar-item.is-current {
+  border-color: rgb(var(--claudian-brand-rgb), 0.7);
+}
+
+.claudian-bot-bar .claudian-bot-bar-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-bot-bar .claudian-bot-bar-status {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px var(--background-primary);
+}
+
+.claudian-bot-bar .claudian-bot-bar-add svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Bot model dialog */
+.claudian-bot-model-modal .claudian-bot-model-setup {
+  margin-top: 8px;
+}
+
+/* New Bot dialog */
+.claudian-bot-modal-avatar {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+
+/* One Bot, one chat: no archive view in the session sidebar or the history menu */
+.claudian-container .claudian-session-archive-control,
+.claudian-container .claudian-history-archive-action {
+  display: none;
+}
+
+/* Sessions off: the sidebar is the Bots, each with its Bot Chat and sub-sessions; New lives on each Bot's row */
+.claudian-sessions-off .claudian-session-new-control,
+.claudian-sessions-off .claudian-session-search-control {
+  display: none;
+}
+
+/* No Bot to talk to yet: only the welcome and its setup buttons */
+.claudian-needs-bot .claudian-input-footer,
+.claudian-needs-bot .claudian-welcome-linked-content {
+  display: none;
+}
+
+/* Bot setup: check or install Hermes, then create the Bot's profile */
+.claudian-bot-setup-step h3 {
+  margin: 12px 0 6px;
+  font-size: var(--font-ui-medium);
+}
+
+.claudian-bot-setup-status {
+  color: var(--text-muted);
+}
+
+.claudian-bot-setup-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.claudian-bot-setup-status-actions .claudian-hermes-install-command,
+.claudian-bot-setup-status-actions .claudian-bot-setup-server,
+.claudian-bot-setup-status-actions p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.claudian-bot-setup-error {
+  color: var(--text-error);
+}
+
+.claudian-bot-setup-step.is-disabled {
+  opacity: 0.55;
+}
+
+.claudian-bot-setup-folder {
+  margin-top: 8px;
+  word-break: break-all;
+}
+
+.claudian-text-file-area {
+  width: 100%;
+  font-family: var(--font-monospace);
+}
+
+/* Welcome: a vault with no Hermes bot yet offers to set one up */
+.claudian-welcome-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.claudian-welcome-setup p {
+  margin: 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Settings → Bots: the list's status lines and the back link of a Bot's page. */
+.claudian-settings-bots .setting-item-description[data-tone='good'] {
+  color: var(--text-success);
+}
+
+.claudian-settings-bots .setting-item-description[data-tone='warn'] {
+  color: var(--text-warning);
+}
+
+.claudian-settings-bots .setting-item-description[data-tone='bad'] {
+  color: var(--text-error);
+}
+
+.claudian-bot-settings-row--hidden {
+  opacity: 0.6;
+}
+
+.claudian-bot-settings-back {
+  margin-block-end: var(--size-4-2);
+}

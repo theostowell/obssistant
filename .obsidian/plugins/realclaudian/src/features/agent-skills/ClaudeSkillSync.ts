@@ -132,13 +132,14 @@ export class ClaudeSkillSync {
   private readonly sharedSkills: AgentSkillRepository;
   private readonly commands: ClaudeCommandRepository;
 
-  constructor(private readonly files: VaultFileAdapter) {
-    this.sharedSkills = new AgentSkillRepository(files);
+  /** `root` is the shared skills folder: `.agents/skills`, or the vault folder Obssistant's Skills folder names. */
+  constructor(private readonly files: VaultFileAdapter, private readonly root: string = AGENT_SKILLS_ROOT) {
+    this.sharedSkills = new AgentSkillRepository(files, { root });
     this.commands = new ClaudeCommandRepository(files);
   }
 
   readState(): Promise<FolderLinkState> {
-    return this.files.inspectFolderLink(CLAUDE_SKILLS_ROOT, AGENT_SKILLS_ROOT);
+    return this.files.inspectFolderLink(CLAUDE_SKILLS_ROOT, this.root);
   }
 
   async plan(): Promise<SkillSyncPlan> {
@@ -270,9 +271,9 @@ export class ClaudeSkillSync {
       if (digest(await this.files.readManagedFile(skillFile)) !== item.fingerprint) {
         throw fileChanged();
       }
-      await this.files.ensureManagedFolder(AGENT_SKILLS_ROOT);
+      await this.files.ensureManagedFolder(this.root);
       if (resolution?.action === 'apply' && resolution.replaceExisting) await this.#trashShared(input.name);
-      const target = `${AGENT_SKILLS_ROOT}/${input.name}`;
+      const target = `${this.root}/${input.name}`;
       const targetFile = `${target}/${SKILL_FILENAME}`;
       await this.files.relocateManagedPackage(item.id, target);
       try {
@@ -327,7 +328,7 @@ export class ClaudeSkillSync {
   /** Trashes every shared package matching `name` case-insensitively, as conflicts are detected. */
   async #trashShared(name: string): Promise<void> {
     const key = name.toLowerCase();
-    const entries = await this.files.listManagedFolderEntries(AGENT_SKILLS_ROOT);
+    const entries = await this.files.listManagedFolderEntries(this.root);
     for (const entry of entries) {
       if (path.posix.basename(entry.path).toLowerCase() === key && await this.#isSharedPackage(entry)) {
         await this.files.trash(entry.path);
@@ -336,17 +337,17 @@ export class ClaudeSkillSync {
   }
 
   async #link(): Promise<void> {
-    await this.files.ensureManagedFolder(AGENT_SKILLS_ROOT);
-    await this.files.createFolderLink(CLAUDE_SKILLS_ROOT, AGENT_SKILLS_ROOT);
+    await this.files.ensureManagedFolder(this.root);
+    await this.files.createFolderLink(CLAUDE_SKILLS_ROOT, this.root);
   }
 
   async #listSharedNames(): Promise<string[]> {
-    const exists = await this.files.verifyManagedPath(AGENT_SKILLS_ROOT, {
+    const exists = await this.files.verifyManagedPath(this.root, {
       expectedType: 'folder',
       allowMissing: true,
     });
     if (!exists) return [];
-    const entries = await this.files.listManagedFolderEntries(AGENT_SKILLS_ROOT);
+    const entries = await this.files.listManagedFolderEntries(this.root);
     const names: string[] = [];
     for (const entry of entries) {
       if (await this.#isSharedPackage(entry)) names.push(path.posix.basename(entry.path).toLowerCase());
@@ -356,7 +357,7 @@ export class ClaudeSkillSync {
 
   /** A real package folder, or a link whose target is a folder. Dangling and file links are not packages. */
   async #isSharedPackage(entry: { path: string; type: string }): Promise<boolean> {
-    if (path.posix.dirname(entry.path) !== AGENT_SKILLS_ROOT) return false;
+    if (path.posix.dirname(entry.path) !== this.root) return false;
     if (entry.type === 'folder') return true;
     return entry.type === 'link' && await this.files.isManagedDirectory(entry.path);
   }
@@ -369,7 +370,7 @@ export class ClaudeSkillSync {
     for (const { path: entry, type } of entries) {
       const name = path.posix.basename(entry);
       if (type === 'link') {
-        const state = await this.files.inspectFolderLink(entry, `${AGENT_SKILLS_ROOT}/${name}`);
+        const state = await this.files.inspectFolderLink(entry, `${this.root}/${name}`);
         items.push(this.#simpleItem(entry, 'link', state === 'linked' ? name : ''));
         continue;
       }
@@ -452,7 +453,7 @@ export class ClaudeSkillSync {
     directory: string,
     packageFiles?: string[],
   ): Promise<boolean> {
-    const sharedDirectory = `${AGENT_SKILLS_ROOT}/${path.posix.basename(directory)}`;
+    const sharedDirectory = `${this.root}/${path.posix.basename(directory)}`;
     const sharedExists = await this.files.verifyManagedPath(sharedDirectory, {
       expectedType: 'folder',
       allowMissing: true,

@@ -6,7 +6,7 @@ export function projectRecord(overrides: Partial<ProjectRecord> & Pick<ProjectRe
   return {
     name: `Project ${overrides.id}`,
     instructions: `Instructions for ${overrides.id}`,
-    memoryPath: `.claudian/projects/${overrides.id}.md`,
+    memoryPath: `.obssistant/projects/${overrides.id}.md`,
     isPinned: false,
     isArchived: false,
     createdAt: testDate().getTime(),
@@ -27,6 +27,7 @@ export function createProjectsFake(records: readonly ProjectRecord[] = []): Proj
     create: unsupportedOperation,
     update: unsupportedOperation,
     setPinned: unsupportedOperation,
+    setBotHidden: unsupportedOperation,
     setArchived: unsupportedOperation,
     delete: unsupportedOperation,
     readMemory: unsupportedOperation,

@@ -1,7 +1,13 @@
 import { type Menu, Notice, setIcon } from 'obsidian';
 
+import { botAvatar } from '@/core/bots/botAvatarImage';
+import { BOT_CHAT_TITLE, type BotRecord, isBotChat, isBotRecord } from '@/core/bots/botChat';
+import { isChatOnlyBot, isProfileBot, type ProfileBotRecord } from '@/core/bots/botChat';
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ConversationMeta, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
+import { openBotChat } from '@/features/chat/bots/botActions';
+import { presentBotStatus } from '@/features/chat/bots/botProfiles';
+import { openBotSetup } from '@/features/chat/bots/BotSetupModal';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
 import { projectIconId } from '@/features/chat/projects/projectIcon';
@@ -49,9 +55,10 @@ import {
   type SessionStatusIndicatorKind,
   sessionStatusText,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
-import { bindMenuToggle, showMenuAt } from '@/features/chat/session-manager/SessionSurfaceShared';
+import { bindMenuToggle, createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/SessionSurfaceShared';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
 import { t } from '@/i18n/i18n';
+import { renderBotAvatar } from '@/shared/components/BotAvatar';
 import { LiveListSorter } from '@/shared/components/LiveListSorter';
 
 const DEFAULT_HISTORY_PAGE_SIZE = 100;
@@ -158,11 +165,19 @@ export interface SessionBrowserDeps {
   getCurrentConversationId: () => string | null;
   getTitleGenerationService: () => TitleGenerationService | null;
   onListChanged: () => void;
+  /**
+   * The Bot the view works under, picked in the bot bar. While there is one, the list shows only that Bot's
+   * sessions (not its Bot Chat, which is the bar's); without this, it lists every Bot and project.
+   */
+  getCurrentBot?: () => BotRecord | null;
 }
 
 function isNewTabModifierClick(event: MouseEvent): boolean {
   return !event.altKey && !event.shiftKey && (event.metaKey || event.ctrlKey);
 }
+
+/** Status elements are described by id, and several chat views can show the same Bot. */
+let botStatusIds = 0;
 
 export class SessionBrowser {
   private readonly metadataPopover = new SessionMetadataPopover(
@@ -187,6 +202,8 @@ export class SessionBrowser {
   private readonly titles: ConversationTitleGeneration;
   /** The latest list rendered into each container, for status refreshes that keep its rows. */
   readonly #rendered = new WeakMap<HTMLElement, ListRenderOptions>();
+  /** Hidden Bots are listed (dimmed) while this is on; it lasts until the view closes, as in Hermes Desktop. */
+  #showHiddenBots = false;
 
   constructor(private readonly deps: SessionBrowserDeps) {
     this.titles = new ConversationTitleGeneration({
@@ -211,6 +228,15 @@ export class SessionBrowser {
    */
   deferWhileSortingProjects(render: () => void): boolean {
     return this.projectSorter.deferRender(render);
+  }
+
+  /** The Bot's row menu (pin, hide, edit, model, delete…), for the bot bar. */
+  botMenu(bot: BotRecord): Menu {
+    const { plugin } = this.deps;
+    const members = plugin.getConversationList().filter(conversation => (
+      conversation.projectId === bot.id && !conversation.isArchived
+    ));
+    return this.actions.projectMenu(bot, members, conversation => plugin.conversationLifecycle.isRunning(conversation.id));
   }
 
   cancelInlineRename(): boolean {
@@ -293,7 +319,11 @@ export class SessionBrowser {
     if (!restoreRename) this.inlineRename.releaseWithin(container);
     container.empty();
 
-    const conversations = plugin.getConversationList();
+    const bot = this.deps.getCurrentBot?.() ?? null;
+    const allConversations = plugin.getConversationList();
+    const conversations = bot
+      ? allConversations.filter(conversation => conversation.projectId === bot.id && !isBotChat(conversation, bot))
+      : allConversations;
     const model = deriveSessionListModel(conversations, {
       organization,
       sort: options.sort ?? 'last-updated',
@@ -302,7 +332,8 @@ export class SessionBrowser {
       searchQuery: options.searchQuery,
       showPinnedSection: options.showPinnedSection,
       pinnedLinkedContentPaths: options.pinnedLinkedContentPaths,
-      projects: plugin.projects,
+      // Under a Bot its sessions list flat, with no Bots or projects sections.
+      projects: bot ? undefined : plugin.projects,
       projectOrder: savedProjectOrder(plugin.settings),
       isGroupCollapsed: options.isGroupCollapsed,
       contentExists: options.contentExists,
@@ -326,9 +357,21 @@ export class SessionBrowser {
       }),
     };
     this.#rendered.set(container, listOptions);
+    // Picking another Bot changes which sessions are listed, so only a rebuild presents it.
+    listOptions.rendered.aggregates.push({ isStale: () => (this.deps.getCurrentBot?.()?.id ?? null) !== (bot?.id ?? null) });
     // Before the section headers, whose actions read the groups.
     if (model.groupKeys) options.onGroupKeysChange?.(model.groupKeys);
     const showSessionSections = options.showPinnedSection || options.showArchivedSection || model.projectSections !== null;
+
+    // Sessions off: the sidebar is only the Bots roster; each Bot opens its one ongoing Bot Chat.
+    if (!bot && showSessionSections && !this.#sessionsEnabled() && options.sessionScope !== 'archived') {
+      const botList = container.createDiv({ cls: 'claudian-history-list' });
+      const botSections = [...model.pinnedProjectSections, ...(model.projectSections ?? [])]
+        .filter(section => isBotRecord(section.project));
+      this.#renderBotsSection(botList, botSections, listOptions, model.conversationsByProject);
+      restoreRename?.();
+      return;
+    }
 
     let list: HTMLElement;
     let sessionList: HTMLElement;
@@ -336,7 +379,15 @@ export class SessionBrowser {
     let projectsList: HTMLElement | null = null;
     if (showSessionSections) {
       list = container.createDiv({ cls: 'claudian-history-list' });
-      const hasPinned = model.pinnedProjectSections.length > 0
+      // Pinned Bots stay in the Bots section, at its top, as Hermes Desktop pins agents; without that section they
+      // stay with the other pinned rows.
+      const botsShown = model.projectSections !== null;
+      const pinnedProjectSections = model.pinnedProjectSections
+        .filter(section => !botsShown || !isBotRecord(section.project));
+      const pinnedBotSections = botsShown
+        ? model.pinnedProjectSections.filter(section => isBotRecord(section.project))
+        : [];
+      const hasPinned = pinnedProjectSections.length > 0
         || model.pinnedConversations.length > 0
         || pinnedContentSections.length > 0;
       // With nothing pinned, the header alone is a drop target that shows only while a drag is in progress.
@@ -358,7 +409,7 @@ export class SessionBrowser {
           });
           if (canDrag) this.drag.attachTarget(pinnedSection, { kind: 'pinned' });
           // Like the Projects section, pinned projects show even when no session matches.
-          for (const projectSection of model.pinnedProjectSections) {
+          for (const projectSection of pinnedProjectSections) {
             this.#renderProjectSection(pinnedList, projectSection, listOptions, model.conversationsByProject);
           }
         } else {
@@ -366,7 +417,12 @@ export class SessionBrowser {
         }
       }
       if (model.projectSections) {
-        projectsList = this.#renderProjectsSection(list, model.projectSections, listOptions, model.conversationsByProject);
+        const botSections = [...pinnedBotSections, ...model.projectSections.filter(section => isBotRecord(section.project))];
+        const plainProjectSections = model.projectSections.filter(section => !isBotRecord(section.project));
+        if (botSections.length > 0 || options.sessionScope !== 'archived') {
+          this.#renderBotsSection(list, botSections, listOptions, model.conversationsByProject);
+        }
+        projectsList = this.#renderProjectsSection(list, plainProjectSections, listOptions, model.conversationsByProject);
       }
 
       const sessionsLabel = options.showArchivedSection ? 'Archived' : 'Sessions';
@@ -800,6 +856,10 @@ export class SessionBrowser {
     conversationsByProject: ReadonlyMap<string, readonly ConversationMeta[]>,
   ): void {
     const { project } = section;
+    if (isBotRecord(project)) {
+      this.#renderBotSection(list, section, project, options, conversationsByProject);
+      return;
+    }
     const label = project.name;
     const isCollapsed = options.isGroupCollapsed?.(section.key) ?? false;
     const { groupHeader, groupStatus } = this.#createGroupHeader(
@@ -893,6 +953,180 @@ export class SessionBrowser {
     for (const conversation of section.conversations) {
       this.#renderHistoryConversationItem(groupBody, conversation, options);
     }
+  }
+
+  /** Obssistant's Sessions setting: off by default, leaving the Bots and their Bot Chats. */
+  #sessionsEnabled(): boolean {
+    return this.deps.plugin.settings.enableSessions;
+  }
+
+  /** The Bots section: Hermes Bot Mode's roster, one row per Bot with its face, name and title. */
+  #renderBotsSection(
+    list: HTMLElement,
+    botSections: readonly ProjectListSection[],
+    options: ListRenderOptions,
+    conversationsByProject: ReadonlyMap<string, readonly ConversationMeta[]>,
+  ): void {
+    const label = t('chat.bots.header');
+    const section = list.createDiv({
+      cls: 'claudian-history-section claudian-history-section--projects claudian-history-section--bots',
+      attr: { role: 'region' },
+    });
+    const header = section.createDiv({
+      cls: 'claudian-history-header claudian-session-section-header claudian-session-projects-header',
+    });
+    const items = section.createDiv({ cls: 'claudian-history-section-items claudian-session-project-items' });
+    this.#renderSectionToggle(section, header, label, items, sessionManagerSectionKey('bots'), options);
+    const setUpBot = () => openBotSetup(this.deps.plugin, bot => openBotChat(this.deps.plugin, bot, options));
+    // Until the vault has a Hermes bot, the roster offers to set one up; then New Bot adds another.
+    if (!botSections.some(botSection => isProfileBot(botSection.project))) {
+      const setup = items.createEl('button', {
+        cls: 'claudian-session-project-empty claudian-bot-setup-button',
+        text: t('chat.bots.setup.open'),
+        attr: { type: 'button' },
+      });
+      setup.addEventListener('click', setUpBot);
+    } else if (options.sessionScope !== 'archived') {
+      const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
+      createSessionHeaderAction(actions, 'plus', t('chat.bots.newBotAction'), setUpBot);
+    }
+    const isHidden = (botSection: ProjectListSection) => isBotRecord(botSection.project) && !!botSection.project.bot.hidden;
+    const hiddenCount = botSections.filter(isHidden).length;
+    // With nothing hidden there is no button showing the switch, so it turns off: a Bot hidden next leaves the list.
+    if (hiddenCount === 0) this.#showHiddenBots = false;
+    // Shown hidden Bots follow the visible ones, dimmed.
+    const listed = [
+      ...botSections.filter(botSection => !isHidden(botSection)),
+      ...(this.#showHiddenBots ? botSections.filter(isHidden) : []),
+    ];
+    for (const botSection of listed) {
+      this.#renderProjectSection(items, botSection, options, conversationsByProject);
+    }
+    if (hiddenCount === 0) return;
+    const reveal = items.createEl('button', {
+      cls: 'claudian-session-project-empty claudian-bot-hidden-toggle',
+      text: this.#showHiddenBots
+        ? t('chat.bots.roster.hideHidden')
+        : t('chat.bots.roster.showHidden', { count: hiddenCount }),
+      attr: { type: 'button', 'aria-pressed': this.#showHiddenBots ? 'true' : 'false' },
+    });
+    reveal.addEventListener('click', () => {
+      this.#showHiddenBots = !this.#showHiddenBots;
+      this.deps.onListChanged();
+    });
+  }
+
+  /**
+   * One Bot: clicking it opens its canonical Bot Chat. The Bot Chat is the row itself, so only the Bot's other
+   * sessions are listed beneath it.
+   */
+  #renderBotSection(
+    list: HTMLElement,
+    section: ProjectListSection,
+    bot: BotRecord,
+    options: ListRenderOptions,
+    conversationsByProject: ReadonlyMap<string, readonly ConversationMeta[]>,
+  ): void {
+    const { groupHeader, groupStatus } = this.#createGroupHeader(
+      list,
+      section,
+      false,
+      options,
+      ['claudian-session-group-header--project', 'claudian-session-group-header--bot'],
+    );
+    groupHeader.setAttribute('data-project-id', bot.id);
+    const canDrag = this.#canDrag(options);
+    if (canDrag) this.drag.attachTarget(groupHeader, { kind: 'project', projectId: bot.id });
+
+    if (bot.bot.hidden) groupHeader.addClass('claudian-session-group-header--hidden-bot');
+    const marks = [
+      ...(bot.isPinned ? [t('chat.bots.roster.pinned')] : []),
+      ...(bot.bot.hidden ? [t('chat.bots.roster.hidden')] : []),
+    ];
+    const open = groupHeader.createEl('button', {
+      cls: 'claudian-session-group-toggle claudian-session-bot-open',
+      attr: { type: 'button', 'aria-label': [t('chat.bots.openChat', { name: bot.name }), ...marks].join(', ') },
+    });
+    renderBotAvatar(open, bot.name, 22, botAvatar(bot));
+    const text = open.createSpan({ cls: 'claudian-session-bot-text' });
+    const nameLine = text.createSpan({ cls: 'claudian-session-group-label', text: bot.name });
+    if (bot.isPinned) {
+      const pin = nameLine.createSpan({ cls: 'claudian-session-bot-pin', attr: { 'aria-hidden': 'true' } });
+      setIcon(pin, 'pin');
+    }
+    if (bot.bot.hidden) {
+      nameLine.createSpan({ cls: 'claudian-session-bot-hidden-tag', text: t('chat.bots.roster.hiddenTag'), attr: { 'aria-hidden': 'true' } });
+    }
+    if (bot.bot.title) text.createSpan({ cls: 'claudian-session-bot-title', text: bot.bot.title });
+    if (isProfileBot(bot)) this.#renderBotStatus(open, text, bot);
+    groupStatus.place();
+
+    const buildMenu = (): Menu => this.actions.projectMenu(
+      bot,
+      conversationsByProject.get(bot.id) ?? [],
+      conversation => this.#statusOf(conversation, options).isRunning,
+    );
+    const actionsButton = groupHeader.createEl('button', {
+      cls: 'claudian-session-group-menu-action',
+      attr: { type: 'button', 'aria-label': t('chat.bots.actionsFor', { name: bot.name }), 'aria-haspopup': 'menu' },
+    });
+    setIcon(actionsButton, 'more-horizontal');
+    actionsButton.addEventListener('click', event => event.stopPropagation());
+    bindMenuToggle(actionsButton, () => {
+      const menu = buildMenu();
+      showMenuAt(menu, actionsButton);
+      return menu;
+    });
+    this.#openMenuOnContextMenu(groupHeader, buildMenu);
+
+    const startProjectConversation = options.onStartProjectConversation;
+    // A Bot's sub-sessions are throwaway chats beside its Bot Chat, so New is on every Bot row that can have them.
+    if (startProjectConversation && !bot.isArchived && !isChatOnlyBot(bot)) {
+      const newButton = groupHeader.createEl('button', {
+        cls: 'claudian-session-group-new-action',
+        attr: { type: 'button', 'aria-label': t('chat.bots.newSessionWith', { name: bot.name }) },
+      });
+      setIcon(newButton, 'square-pen');
+      newButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        runSessionAction(() => startProjectConversation(bot.id), t('chat.projects.errors.start'));
+      });
+    }
+
+    open.addEventListener('click', () => {
+      runSessionAction(
+        () => openBotChat(this.deps.plugin, bot, options),
+        t('chat.bots.errors.open'),
+      );
+    });
+
+    const sideSessions = section.conversations.filter(conversation => conversation.title !== BOT_CHAT_TITLE);
+    if (sideSessions.length === 0) return;
+    const groupBody = list.createDiv({ cls: 'claudian-session-group-body' });
+    groupBody.setAttribute('data-group-key', section.key);
+    for (const conversation of sideSessions) {
+      this.#renderHistoryConversationItem(groupBody, conversation, options);
+    }
+  }
+
+  /**
+   * The Bot's status, as Hermes Desktop's agent rows show it: a dot (ready, or not), and "Needs attention" when the
+   * user has to act. The full reason is the row's description and tooltip.
+   */
+  #renderBotStatus(open: HTMLElement, text: HTMLElement, bot: ProfileBotRecord): void {
+    const presentation = presentBotStatus(this.deps.plugin.botStatus.get(bot.id), bot.bot.profile.name);
+    if (!presentation) return;
+    const status = text.createSpan({
+      cls: `claudian-session-bot-status claudian-session-bot-status--${presentation.tone}`,
+      attr: { id: `claudian-bot-status-${++botStatusIds}`, title: presentation.label },
+    });
+    status.createSpan({ cls: 'claudian-session-bot-status-dot', attr: { 'aria-hidden': 'true' } });
+    status.createSpan({
+      cls: presentation.needsAttention ? 'claudian-session-bot-status-text' : 'claudian-session-bot-status-label',
+      text: presentation.needsAttention ? t('chat.bots.status.badge') : presentation.label,
+    });
+    if (presentation.needsAttention) status.createSpan({ cls: 'claudian-session-bot-status-label', text: presentation.label });
+    open.setAttribute('aria-describedby', status.id);
   }
 
   #renderHistoryConversationItem(
@@ -1308,7 +1542,7 @@ export class SessionBrowser {
     const beginRename = (targetItem: HTMLElement): void => {
       this.inlineRename.begin(targetItem, {
         currentTitle: conversation.title,
-        rename: title => this.deps.plugin.renameConversation(conversation.id, title),
+        rename: title => this.deps.plugin.conversationLifecycle.rename(conversation.id, title),
         onFinished: () => options.onRerender(),
       });
     };

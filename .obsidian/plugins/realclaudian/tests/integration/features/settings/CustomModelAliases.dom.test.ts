@@ -56,3 +56,9 @@ it('renders no custom-model override editor for environment-declared Claude mode
   });
   expect(overrides()).toEqual([injected]);
 });
+
+// Claudian's upstream settings layout (Providers tab, prompt settings) keeps working with the Obssistant layout off.
+vi.mock('@/core/obssistant/policy', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/obssistant/policy')>(),
+  OBSSISTANT_SETTINGS_LAYOUT: false,
+}));

@@ -61,7 +61,8 @@ export function createNativeRPCPeer(
       }
       void Promise.resolve().then(() => handle(method, params, notify)).then(
         result => write({ jsonrpc: '2.0', id, result }),
-        error => write({ jsonrpc: '2.0', id, error: { code: -32000, message: String(error) } }),
+        // A handler may throw `{ rpcError }` to answer with that exact JSON-RPC error.
+        error => write({ jsonrpc: '2.0', id, error: (error as { rpcError?: unknown })?.rpcError ?? { code: -32000, message: String(error) } }),
       );
     }
   });

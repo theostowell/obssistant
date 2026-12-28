@@ -16,6 +16,7 @@ import type {
   ToolProviderPayload,
 } from '../types';
 import type { ProviderId } from '../types/provider';
+import type { ProviderBotProfiles, ProviderChatOnlyBots } from './bots/ProviderBotProfiles';
 import type { ProviderCommandCatalog } from './commands/ProviderCommandCatalog';
 import type { ProviderCommandDiscoveryResult } from './commands/ProviderCommandDiscoveryResult';
 import type { ProviderModelCatalog } from './models/ProviderModelCatalog';
@@ -310,6 +311,10 @@ export interface ProviderChatUIConfig extends Omit<ProviderModelPolicy, 'permiss
   getPermissionModeOptions?(settings?: Record<string, unknown>): readonly ProviderPermissionModeOption[] | null;
   getServiceTierToggle?(settings: Record<string, unknown>): ProviderServiceTierToggleConfig | null;
   getProviderIcon?(): ProviderIconSvg | null;
+  /** Face of this provider's Bots that have no picture of their own; it fills the avatar and brings any background it needs. */
+  getBotIcon?(): ProviderIconSvg;
+  /** Leaves the provider's icon off the composer's model button. */
+  readonly hidesModelIcon?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +369,10 @@ export interface ProviderWorkspaceServices {
   settingsTabRenderer?: ProviderSettingsTabRenderer | null;
   modelCatalog?: ProviderModelCatalog;
   sessionArchive?: ProviderSessionArchive | null;
+  /** Named agent profiles a Bot can be (Hermes); see `ProviderBotProfiles`. */
+  botProfiles?: ProviderBotProfiles | null;
+  /** Bots that live in the provider's own app (Grok Bot), which can only be chatted with. */
+  botChats?: ProviderChatOnlyBots | null;
   dispose?(): Promise<void> | void;
 }
 
@@ -372,13 +381,28 @@ export interface ProviderSessionArchiveChange {
   isArchived: boolean;
 }
 
-/** Explicit native archive operation; application archive state stays authoritative. */
+export interface ProviderSessionPinChange {
+  conversation: ProviderSessionBinding;
+  isPinned: boolean;
+}
+
+/**
+ * Explicit native session operations; application state stays authoritative. Archive is mirrored for every committed
+ * change. The optional controls mirror a user's own pin, rename and delete, for providers whose own apps show those
+ * sessions (Hermes Desktop); automatic titles never reach them.
+ */
 export interface ProviderSessionArchive {
   /**
    * Applies every change in order. Sessions that are missing or already in the requested
    * state are unchanged; other failures reject after the remaining changes were attempted.
    */
   setSessionsArchived(changes: readonly ProviderSessionArchiveChange[]): Promise<void>;
+  /** As `setSessionsArchived`, for pins. */
+  setSessionsPinned?(changes: readonly ProviderSessionPinChange[]): Promise<void>;
+  /** A missing session is unchanged. */
+  renameSession?(conversation: ProviderSessionBinding, title: string): Promise<void>;
+  /** A missing session is unchanged; a provider may keep a session it protects, as Hermes keeps a Bot Chat. */
+  deleteSession?(conversation: ProviderSessionBinding): Promise<void>;
 }
 
 export interface ProviderModelCatalogRefreshResult {
@@ -393,7 +417,14 @@ export interface ProviderSettingsTabRendererContext {
   plugin: ProviderHost;
   /** Publish provider model-option changes to every settings and chat consumer. */
   notifyProviderModelOptionsChanged(providerId: ProviderId): void;
+  /**
+   * Which part of the panel to render when the settings show a single provider across tabs: `connection` (installation
+   * and status) or `advanced` (everything else). Omitted: the whole panel, as on Claudian's Providers tab.
+   */
+  part?: ProviderSettingsPart;
 }
+
+export type ProviderSettingsPart = 'connection' | 'advanced';
 
 export interface ProviderSettingsTabRenderHandle {
   refresh(): void;
@@ -416,6 +447,10 @@ export interface ProviderWorkspaceRegistration<
   consumesAgentSkills?: boolean;
   /** Initialized services provide `sessionArchive`; lets callers skip initializing other providers. */
   providesSessionArchive?: boolean;
+  /** Initialized services provide `botProfiles`; lets Bot setup find the provider without initializing the others. */
+  providesBotProfiles?: boolean;
+  /** Initialized services provide `botChats`. */
+  providesChatOnlyBots?: boolean;
   initialize(context: ProviderWorkspaceInitContext): Promise<TServices>;
 }
 
@@ -490,6 +525,11 @@ export interface ProviderConversationHistoryService {
   ): Promise<string | null>;
   resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null;
   isPendingForkConversation(conversation: ProviderHistoryInput): boolean;
+  /**
+   * The provider state a new conversation of a Bot that is one of this provider's profiles starts with, so it runs,
+   * loads and is mirrored on that profile rather than the provider's connected one.
+   */
+  buildProfileProviderState?(profile: string): Record<string, unknown>;
   /** Builds opaque fork state; the provider may create the native fork now or defer it to the child's first send. */
   buildForkProviderState(
     sourceSessionId: string,

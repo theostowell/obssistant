@@ -37,6 +37,14 @@ export class ProviderWorkspaceRegistry {
     return this.boundary.providesSessionArchive(providerId);
   }
 
+  static getBotProfileProviderIds(): ProviderId[] {
+    return this.boundary.getBotProfileProviderIds();
+  }
+
+  static getChatOnlyBotProviderIds(): ProviderId[] {
+    return this.boundary.getChatOnlyBotProviderIds();
+  }
+
   static getAgentSkillProviderIds(): ProviderId[] {
     return this.boundary.getAgentSkillProviderIds();
   }

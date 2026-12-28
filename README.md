@@ -1,98 +1,64 @@
 # Obssistant
 
-Obssistant is a FOSS Obsidian plugin that brings a natural agent interface into your vault. It lets you chat with the active note and a small set of related notes, then insert useful responses back into your writing.
+Your Hermes bots, inside Obsidian. Each bot has one ongoing chat that never resets, and runs on your own server or on your computer. You can also chat with your Grok Bots (experimental: it relies on the Grok Bot app's private connection, so an app update can break it).
 
-This repository is an early foundation for the plugin: useful enough to try, small enough to understand, and designed for community iteration.
+Obssistant is a fork of [Claudian](https://github.com/YishenTu/claudian) (MIT, by Yishen Tu). It has its own id and storage, so it can be installed next to Claudian. Turn on only one of the two in a vault, since they share style names.
 
-## Features
+## Install
 
-- Side-panel assistant view inside Obsidian.
-- Local ACP agent mode for Claude Agent, Codex, or a custom command.
-- Bring-your-own OpenAI-compatible chat completions endpoint.
-- Optional active-note context.
-- Lightweight keyword matching for related vault notes.
-- Local settings only; no telemetry.
-- Insert assistant responses into the active note.
+You need the Obsidian desktop app (1.13 or later) on macOS or Linux, and a server or computer with [Hermes](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart), or a Grok Bot account. Windows is untested.
 
-## Install for development
+1. Download `obssistant.zip` from the [latest release](https://github.com/theostowell/obssistant/releases/latest) and unzip it.
+2. Copy the `obssistant` folder into your vault's `.obsidian/plugins/` folder. The `.obsidian` folder is hidden: on a Mac, press Cmd+Shift+. in Finder to see it.
+3. Restart Obsidian, then turn on Obssistant under Settings → Community plugins.
+
+To get updates automatically, install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin instead and add `theostowell/obssistant` to it.
+
+## Connect your bot
+
+- **Hermes on a server:** choose "Set up your Hermes bot" on the welcome screen (or run "Set up Hermes bot" from the command palette), enter the address you use for SSH and the folder on the server that holds your vault, then choose Connect.
+- **Hermes on this computer:** in the same window, choose "Use this computer instead".
+- **Grok Bots:** choose "Use my Grok Bots" on the welcome screen, or sign in under Settings → Obssistant → Grok Bots.
+
+A bot on a server works in the server's own copy of your vault. Keep that folder in sync yourself, for example with Obsidian Sync (Obsidian Headless), Git or Syncthing.
+
+## This repository
+
+The repository is also the Obssistant development vault: the plugin is built and documented here, and installed in it.
+
+### Layout
+
+- The repository root is the vault: `Welcome.md`, the roadmap (`Features to be adding.md`), `Bugs/`, `Projects/`, and `.obsidian/`.
+- `.obsidian/plugins/realclaudian/` holds the plugin's full source. The plugin's id is `obssistant`; the folder keeps upstream's name because `git subtree` finds it by path. It is also the folder Obsidian loads the plugin from, so a build there updates the installed plugin directly.
+- Obsidian skips dot-folders, so the plugin's `node_modules/` is never indexed as vault content.
+
+### Develop
 
 ```bash
+cd .obsidian/plugins/realclaudian
 npm install
-npm run dev
+npm run build   # or: npm run dev   (watch mode)
 ```
 
-Then copy or symlink this folder into your test vault:
+Then reload the plugin in Obsidian: toggle it under Settings → Community plugins, or run "Reload app without saving".
+
+Leave `OBSIDIAN_VAULT` unset in `.obsidian/plugins/realclaudian/.env.local`. The build already writes into this vault, and setting it would also copy the build into another vault.
+
+### Upstream
+
+Claudian is vendored as a squashed `git subtree` from the `claudian-upstream` remote. To pull in upstream changes:
 
 ```bash
-mkdir -p "/path/to/Vault/.obsidian/plugins"
-ln -s "$PWD" "/path/to/Vault/.obsidian/plugins/obssistant"
+git remote add claudian-upstream https://github.com/YishenTu/claudian.git  # once per clone
+git subtree pull --prefix=.obsidian/plugins/realclaudian claudian-upstream main --squash
 ```
 
-Enable community plugins in Obsidian, reload the app, and enable Obssistant.
+The pre-fork Obssistant plugin (0.2.0) is in the git history.
 
-## Build
+### Release
 
-```bash
-npm run build
-```
-
-The release assets for Obsidian are:
-
-- `main.js`
-- `manifest.json`
-- `styles.css`
-
-## Configuration
-
-Open Obsidian settings, then configure Obssistant:
-
-- Backend: choose local ACP agent or OpenAI-compatible endpoint.
-- Model: choose Opus or GPT; Obssistant automatically uses the matching local agent.
-- Tool updates: choose compact, hidden, or inline rendering for agent tool activity.
-- Command and arguments: defaults use `npx` to launch the Zed-maintained ACP adapters.
-- API endpoint: an OpenAI-compatible `/chat/completions` endpoint.
-- API key: optional for local endpoints, required for many hosted providers.
-- Model: the model name expected by your endpoint.
-- Context controls: active note, related note count, and per-note character cap.
-
-API keys are stored in this vault's plugin data. Treat vault backups and synced plugin data accordingly.
-
-### Local ACP agents
-
-The default local agent commands are:
-
-```bash
-npx --yes @agentclientprotocol/claude-agent-acp@latest
-npx --yes @zed-industries/codex-acp@latest
-```
-
-Authenticate Claude Code or Codex in your normal terminal first. Obssistant starts the selected ACP adapter with the vault root as its working directory, creates an ACP session, and sends prompts to that local agent.
-
-Local ACP mode is desktop-only because it launches subprocesses.
-
-On macOS, Obsidian may not inherit the same `PATH` as your terminal. Obssistant therefore launches local ACP agents through `/bin/zsh -lc` by default so tools such as `npx`, `node`, `claude`, and `codex` can be found through your normal shell setup.
-
-In the chat composer, press `Enter` to send. Press `Shift+Enter` to insert a new line.
-
-## Privacy
-
-Obssistant does not include telemetry, analytics, or a hosted backend. When you send a message, the plugin sends the conversation plus enabled vault context to the endpoint you configure.
-
-Before using Obssistant with sensitive vaults, choose an endpoint whose privacy, retention, and security practices you trust.
-
-## Roadmap
-
-- Streaming responses.
-- Better semantic retrieval with a local index option.
-- Conversation persistence per vault.
-- Tool-style actions with explicit user approval.
-- Source citations and note backlinks in responses.
-- Provider presets for local and hosted models.
-
-## Community release note
-
-Obsidian's community plugin guidelines currently require plugin IDs to avoid the word `obsidian`, and their naming guidance discourages names that include `Obsidian` or close variations. `Obssistant` avoids the literal restricted ID, but the name may still need review before community-directory submission.
+The version in `package.json` and `manifest.json` must match the release's tag. Attach `main.js`, `manifest.json` and `styles.css` (BRAT reads these) and `obssistant.zip` (the same files in an `obssistant` folder, with the licence).
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Obssistant is based on Claudian, copyright Yishen Tu.

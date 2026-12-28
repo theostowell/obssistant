@@ -95,7 +95,7 @@ const CHAT_LAYERS = [
   ['renderers', ['rendering', 'interactions', 'navigation']],
   ['presentation', ['state', 'composer', 'linked-content', 'zen', 'background-tasks']],
   ['session', ['execution', 'turns', 'conversation', 'side-chat', 'input', 'sessions', 'session-messaging']],
-  ['shell', ['projects', 'tabs', 'session-manager', 'workspace', 'view', 'ClaudianView']],
+  ['shell', ['projects', 'bots', 'tabs', 'session-manager', 'workspace', 'view', 'ClaudianView']],
 ];
 const CHAT_HUBS = new Set(['ChatFeatureHost', 'ChatSettings']);
 const CHAT_ROOT = 'src/features/chat/';
@@ -310,7 +310,7 @@ const strictTypeAwareRules = {
 
 export default defineConfig([
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'main.js'],
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'main.js', 'src/**/*.generated.ts'],
   },
   js.configs.recommended,
   {

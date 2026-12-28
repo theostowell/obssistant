@@ -8,6 +8,7 @@ describe('getBuiltInProviderDefaultConfigs', () => {
     expect(first).toHaveProperty('claude');
     expect(first).toHaveProperty('codex');
     expect(first).toHaveProperty('grok');
+    expect(first).toHaveProperty('hermes');
     expect(first).toHaveProperty('opencode');
     expect(first).toHaveProperty('pi');
     expect(first).not.toBe(second);

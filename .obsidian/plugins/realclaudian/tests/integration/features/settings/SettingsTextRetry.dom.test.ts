@@ -213,3 +213,9 @@ it('does not restart or replay a prompt edit after publication of its durable co
     expect(transition).not.toHaveBeenCalled();
   } finally { await execution.coordinator.dispose(); await execution.registry.dispose(); }
 });
+
+// Claudian's upstream settings layout (Providers tab, prompt settings) keeps working with the Obssistant layout off.
+vi.mock('@/core/obssistant/policy', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/obssistant/policy')>(),
+  OBSSISTANT_SETTINGS_LAYOUT: false,
+}));

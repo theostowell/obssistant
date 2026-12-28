@@ -1,3 +1,4 @@
+import { isBotRecord } from '@/core/bots/botChat';
 import type { ProjectRecord } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ProjectEditorModal } from '@/features/chat/projects/ProjectEditorModal';
@@ -54,7 +55,9 @@ export function createProject(
 export async function deleteProject(host: ProjectDeletionHost, project: ProjectRecord): Promise<void> {
   const confirmed = await confirm(
     host.app,
-    t('chat.projects.deleteConfirm', { name: project.name }),
+    isBotRecord(project)
+      ? t('chat.bots.deleteConfirm', { name: project.name })
+      : t('chat.projects.deleteConfirm', { name: project.name }),
     t('common.delete'),
   );
   if (!confirmed) return;

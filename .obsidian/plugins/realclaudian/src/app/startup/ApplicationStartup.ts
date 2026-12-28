@@ -144,6 +144,13 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
         reason,
       }));
     },
+    onControlFailure: (providerId, error) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      new Notice(t('chat.lifecycleFeedback.nativeControlFailure', {
+        provider: providers.getProviderDisplayName(providerId),
+        reason,
+      }));
+    },
   });
   const conversations = new ConversationService({
     repository: conversationRepository,

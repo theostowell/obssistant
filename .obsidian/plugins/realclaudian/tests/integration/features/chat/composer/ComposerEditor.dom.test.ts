@@ -930,7 +930,7 @@ it('accepts a visible prompt suggestion with Tab only, without sending', async (
     fireEvent.input(editor.element);
     expect(within(parent).queryByText('Add regression tests')).toBeNull();
     expect(within(parent).queryByText('(Tab to accept)')).toBeNull();
-    expect(within(parent).getByText('Ask to make changes, @mention files, run /commands')).toBeDefined();
+    expect(within(parent).getByText('Message Obssistant… @mention files, /commands')).toBeDefined();
   } finally { suggestion.destroy(); editor.destroy(); parent.remove(); }
 });
 
@@ -1107,13 +1107,13 @@ it('leaves Resume picker relationships intact when an inactive completion contro
 
 it('localizes the default composer hint before and after CodeMirror mounts', () => {
   setLocale('en');
-  const englishHint = t('chat.composer.placeholder');
+  const englishHint = t('chat.composer.placeholder', { name: 'Obssistant' });
   const englishMessage = t('chat.composer.message');
   setLocale('zh-CN');
   const parent = document.body.createDiv();
   const editor = createEditor(parent);
   try {
-    const hint = t('chat.composer.placeholder');
+    const hint = t('chat.composer.placeholder', { name: 'Obssistant' });
     const messageLabel = t('chat.composer.message');
     expect(hint).not.toBe(englishHint);
     expect(messageLabel).not.toBe(englishMessage);

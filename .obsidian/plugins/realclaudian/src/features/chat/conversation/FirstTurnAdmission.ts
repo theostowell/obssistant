@@ -1,3 +1,4 @@
+import { BOT_CHAT_TITLE, findBotChat, isBotRecord, isProfileBot } from '@/core/bots/botChat';
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { type ChatMessage, isCanonicalUserMessage } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -68,6 +69,7 @@ export class FirstTurnAdmission {
       },
       titleFirstTurn: async () => {
         if (state.messages.length !== 1 || !state.currentConversationId) return;
+        if (await this.#claimBotChat(state.currentConversationId)) return;
         const firstUserMessage = state.messages.find(message => message.role === 'user');
         if (!firstUserMessage) return;
         await this.titles.titleFirstTurn(state.currentConversationId, firstUserMessage);
@@ -80,6 +82,24 @@ export class FirstTurnAdmission {
       },
       bind: request => this.#bindLinkedContent(request, { isCompact, creation, transcriptBeforeTurn }),
     };
+  }
+
+  /**
+   * A Bot's first session with no live Bot Chat becomes its Bot Chat: it takes the canonical title instead of a
+   * generated one. Later sessions of the same Bot are ordinary side conversations and are titled as usual.
+   */
+  async #claimBotChat(conversationId: string): Promise<boolean> {
+    const { host } = this.deps;
+    const summary = host.getConversationSummary(conversationId);
+    const project = host.projects.get(summary?.projectId);
+    // A profile Bot's Bot Chat is the provider's own hidden session, never a plugin draft promoted to it.
+    if (!summary || !isBotRecord(project)) return false;
+    // Its view keeps that title through the first message, or the Bot would lose its chat.
+    if (isProfileBot(project)) return summary.title === BOT_CHAT_TITLE;
+    const others = host.getConversationList().filter(conversation => conversation.id !== conversationId);
+    if (findBotChat(others, project.id)) return false;
+    await host.renameConversation(conversationId, BOT_CHAT_TITLE);
+    return true;
   }
 
   /**

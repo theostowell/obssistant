@@ -13,8 +13,9 @@ import { ChatViewPublisher } from '@/features/chat/workspace/ChatViewPublisher';
 import { ClaudianSettingTab } from '@/features/settings/ClaudianSettings';
 import { t } from '@/i18n/i18n';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { hermesProviderRegistration } from '@/providers/hermes/registration';
 
-registerProviderModules([claudeProviderRegistration]);
+registerProviderModules([claudeProviderRegistration, hermesProviderRegistration]);
 afterEach(() => {
   document.body.replaceChildren();
   document.body.removeAttribute('style');

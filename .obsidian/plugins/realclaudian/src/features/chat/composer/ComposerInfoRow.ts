@@ -5,7 +5,8 @@ import { t } from '@/i18n/i18n';
 /** Read-only conversation fact shown in the info row; it may still be opened or, before the first message, removed. */
 export interface ComposerInfoItem {
   label: string;
-  icon?: string;
+  /** An icon id, or a function that draws the item's own mark into its button. */
+  icon?: string | ((buttonEl: HTMLElement) => void);
   ariaLabel?: string;
   missing?: boolean;
   /** The item opens a menu anchored to its button. */
@@ -65,7 +66,9 @@ export class ComposerInfoRow {
     mainEl.addEventListener('click', () => {
       if (!mainEl.disabled) item.onActivate(mainEl);
     });
-    if (item.icon) {
+    if (typeof item.icon === 'function') {
+      item.icon(mainEl);
+    } else if (item.icon) {
       const iconEl = mainEl.createSpan({ cls: 'claudian-input-info-linked-icon' });
       iconEl.setAttribute('aria-hidden', 'true');
       setIcon(iconEl, item.icon);

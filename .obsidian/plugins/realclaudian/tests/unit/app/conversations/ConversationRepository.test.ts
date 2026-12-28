@@ -1194,3 +1194,14 @@ describe('ConversationRepository transcript ownership', () => {
     await expect(current).resolves.toMatchObject({ sessionId: 'session-2' });
   });
 });
+
+describe('ConversationRepository create', () => {
+  it('keeps one view of a session that is adopted twice', async () => {
+    const { repository } = createRepository(createConversation('native-session'));
+
+    const again = await repository.create({ providerId: 'claude', sessionId: 'native-session' });
+
+    expect(again.id).toBe('native-session');
+    expect(repository.list().filter(({ id }) => id === 'native-session')).toHaveLength(1);
+  });
+});

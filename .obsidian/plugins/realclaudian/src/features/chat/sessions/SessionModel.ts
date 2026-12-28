@@ -146,6 +146,7 @@ export class SessionModel {
       updateQueueIndicator: () => this.inputController.queue.updateIndicator(),
       asyncSubagentHistoryRecovery: recovery,
       onProgress: progress => session.signal({ type: 'progress', progress }),
+      onError: message => session.signal({ type: 'turn-outcome', failure: message }),
     });
     this.transcript = new SessionTranscript(this.state, this.streamController, this.subagentManager);
     this.inlinePrompts = new SessionInteractions({
@@ -380,6 +381,7 @@ export class SessionModel {
   }
 
   captureReview(outcome: TabReviewOutcome): () => void {
+    if (outcome === 'completed') this.session.signal({ type: 'turn-outcome', failure: null });
     const attention = this.session.attention;
     const epoch = attention.reviewEpoch;
     return () => {

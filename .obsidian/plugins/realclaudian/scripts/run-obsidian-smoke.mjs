@@ -209,6 +209,9 @@ export async function runSmoke(options) {
     mkdirSync(probeDir, { recursive: true });
     await build({ absWorkingDir: checkout, entryPoints: ['scripts/obsidian-smoke/probe.mjs'], outfile: path.join(probeDir, 'main.js'), bundle: true, platform: 'node', format: 'cjs', external: ['obsidian'], logLevel: 'silent' });
     writeFileSync(path.join(probeDir, 'manifest.json'), JSON.stringify({ id: 'claudian-smoke-probe', name: 'Local smoke probe', version: '1.0.0', minAppVersion: '1.0.0', author: 'Claudian tests', isDesktopOnly: true }));
+    // Sessions and projects are off by default in Obssistant; the checks below open them.
+    mkdirSync(path.join(vault, '.obssistant'));
+    writeFileSync(path.join(vault, '.obssistant/claudian-settings.json'), JSON.stringify({ enableSessions: true }));
     writeFileSync(path.join(vault, 'Smoke.md'), '# Smoke fixture\n\nTemporary local host check.\n');
     const skillDir = path.join(vault, '.agents/skills/smoke-skill');
     mkdirSync(skillDir, { recursive: true });

@@ -1,15 +1,16 @@
-import { type App } from 'obsidian';
+import { type App, Notice } from 'obsidian';
 
 import { normalizeHiddenCommandList } from '@/core/providers/commands/hiddenCommands';
 import type { FolderLinkState, VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types/settings';
 import { AgentSkillManagementCoordinator } from '@/features/agent-skills/AgentSkillManagementCoordinator';
 import {
-  AGENT_SKILLS_ROOT,
   AgentSkillRepository,
   CLAUDE_SKILLS_ROOT,
+  resolveSkillsRoot,
 } from '@/features/agent-skills/AgentSkillRepository';
 import { AgentSkillSettings, type AgentSkillSettingsOptions } from '@/features/agent-skills/AgentSkillSettings';
+import { reconcileSkillsFolder } from '@/features/agent-skills/bundled/ObssistantSkillsFolder';
 import { ClaudeCommandRepository } from '@/features/agent-skills/ClaudeCommandRepository';
 import { ClaudeSkillSync } from '@/features/agent-skills/ClaudeSkillSync';
 import { SkillSyncModal } from '@/features/agent-skills/SkillSyncModal';
@@ -17,6 +18,7 @@ import type { FeatureHost } from '@/features/FeatureHost';
 import { t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { bindCommittedControl } from '@/shared/settings/CommittedControl';
 import type { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 
 type SkillsSubTab = 'claude' | 'shared';
@@ -35,7 +37,7 @@ export class SkillsSettingsTab {
   private activeSubTab: SkillsSubTab = 'claude';
   private renderGeneration = 0;
   private readonly panels: AgentSkillSettings[] = [];
-  private readonly sync: ClaudeSkillSync;
+  private sync: ClaudeSkillSync;
   private readonly bodyEl: HTMLElement;
 
   constructor(
@@ -45,7 +47,8 @@ export class SkillsSettingsTab {
     private readonly host: SkillsSettingsHost,
     private readonly textEdits: DebouncedSettingsWriter<ClaudianSettings>,
   ) {
-    this.sync = new ClaudeSkillSync(files);
+    this.sync = new ClaudeSkillSync(files, resolveSkillsRoot(host.settings));
+    this.#renderSkillsFolder(containerEl);
     this.bodyEl = containerEl.createDiv({ cls: 'claudian-skills-tab' });
     this.#renderHiddenCommands(containerEl);
     void this.render();
@@ -98,7 +101,7 @@ export class SkillsSettingsTab {
     const policy = synced ? 'portable' : 'preserve';
     this.#renderPanel(
       this.bodyEl,
-      new AgentSkillRepository(this.files, { frontmatterPolicy: policy }),
+      new AgentSkillRepository(this.files, { root: this.#root(), frontmatterPolicy: policy }),
       new ClaudeCommandRepository(this.files, { frontmatterPolicy: policy }),
       {
         title: t('settings.tabs.skills'),
@@ -156,7 +159,7 @@ export class SkillsSettingsTab {
     );
     this.#renderPanel(
       panels.get('shared')!,
-      new AgentSkillRepository(this.files, { root: AGENT_SKILLS_ROOT }),
+      new AgentSkillRepository(this.files, { root: this.#root() }),
       null,
       { help: t('settings.skills.sharedHelp') },
     );
@@ -199,6 +202,45 @@ export class SkillsSettingsTab {
     }));
   }
 
+  /** Obssistant: where skills are pulled from, and the bundled official Obsidian skills. */
+  #renderSkillsFolder(containerEl: HTMLElement): void {
+    let draft = this.host.settings.skillsFolder;
+    const apply = async (): Promise<void> => {
+      const folder = draft.trim();
+      if (folder !== this.host.settings.skillsFolder) {
+        await this.host.mutateSettings(settings => { settings.skillsFolder = folder; });
+      }
+      const report = await reconcileSkillsFolder(this.files, this.host, message => new Notice(message));
+      if (report) new Notice(t('settings.skills.folder.applied', { root: report.root }));
+      this.sync = new ClaudeSkillSync(this.files, resolveSkillsRoot(this.host.settings));
+      await this.render();
+    };
+
+    new AccessibleSetting(containerEl)
+      .setName(t('settings.skills.folder.name'))
+      .setDesc(t('settings.skills.folder.desc'))
+      .addText((text) => {
+        text
+          .setPlaceholder(t('settings.skills.folder.placeholder'))
+          .setValue(draft)
+          .onChange((value) => { draft = value; });
+        text.inputEl.setAttribute('aria-label', t('settings.skills.folder.name'));
+      })
+      .addButton(button => button
+        .setButtonText(t('settings.skills.folder.apply'))
+        .onClick(() => { void apply(); }));
+
+    new AccessibleSetting(containerEl)
+      .setName(t('settings.skills.folder.bundled.name'))
+      .setDesc(t('settings.skills.folder.bundled.desc'))
+      .addToggle((toggle) => {
+        bindCommittedControl(toggle, () => this.host.settings.installBundledSkills, async value => {
+          await this.host.mutateSettings(settings => { settings.installBundledSkills = value; });
+          if (value) await apply();
+        });
+      });
+  }
+
   #renderHiddenCommands(containerEl: HTMLElement): void {
     new AccessibleSetting(containerEl)
       .setName(t('settings.skills.hidden.name'))
@@ -219,6 +261,10 @@ export class SkillsSettingsTab {
         text.inputEl.cols = 30;
         text.inputEl.setAttribute('aria-label', t('settings.skills.hidden.name'));
       });
+  }
+
+  #root(): string {
+    return resolveSkillsRoot(this.host.settings);
   }
 
   #disposePanels(): void {

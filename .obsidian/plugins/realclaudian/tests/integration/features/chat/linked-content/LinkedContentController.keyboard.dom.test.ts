@@ -5,6 +5,7 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, within } from '@testing-library/dom';
 import { setIcon, TFile, TFolder } from 'obsidian';
 
+import { setBotAvatarResourceResolver } from '@/core/bots/botAvatarImage';
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { LinkedContentController } from '@/features/chat/linked-content/LinkedContentController';
 import { ProjectChip } from '@/features/chat/projects/ProjectChip';
@@ -328,4 +329,31 @@ it('keeps a draft project chip focused, with its project icon, after its project
     expect(chipIcon()).toBe('lucide-rocket');
     expect(await axe(container)).toHaveNoViolations();
   } finally { chip.destroy(); row.destroy(); container.remove(); }
+});
+
+it('shows a Bot by its avatar and name, and keeps the avatar through a refresh that changes nothing', async () => {
+  const container = document.body.createDiv();
+  const row = new ComposerInfoRow(container);
+  let name = 'PARAZETTEL';
+  const bot = () => ({
+    id: 'bot', name, instructions: '', memoryPath: 'Memory.md', createdAt: testDate().getTime(), isPinned: false, isArchived: false,
+    bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'writer@vps' } },
+  });
+  const chip = new ProjectChip(row, {
+    projects: { get: bot, list: () => [bot()] },
+    conversation: { project: { projectId: 'bot', isDraft: false, changeable: false }, selectProject: async () => {} },
+  });
+  setBotAvatarResourceResolver(path => `app://vault/${path}`);
+  try {
+    chip.refresh();
+    const button = within(container).getByRole('button', { name: 'PARAZETTEL' });
+    const image = button.querySelector('img');
+    expect(image?.getAttribute('src')).toContain('.obssistant/bots/writer@vps/avatar.png');
+    expect(await axe(container)).toHaveNoViolations();
+    chip.refresh();
+    expect(container.querySelector('img')).toBe(image);
+    name = 'Renamed';
+    chip.refresh();
+    expect(within(container).getByRole('button', { name: 'Renamed' })).toBeTruthy();
+  } finally { setBotAvatarResourceResolver(null); chip.destroy(); row.destroy(); container.remove(); }
 });

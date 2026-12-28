@@ -1,6 +1,13 @@
 import { Menu, Notice, setIcon } from 'obsidian';
 
+import { isBotRecord } from '@/core/bots/botChat';
+import { isChatOnlyBot, isProfileBot } from '@/core/bots/botChat';
 import type { ConversationMeta, ProjectRecord } from '@/core/types';
+import { editBot } from '@/features/chat/bots/botActions';
+import {
+  editBotProfileFile, openBotModel, presentBotStatus, setUpBotModelInTerminal,
+} from '@/features/chat/bots/botProfiles';
+import { deleteBotWithProfile, duplicateBot } from '@/features/chat/bots/botRoster';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import {
   createProject,
@@ -25,6 +32,12 @@ import { runSessionAction } from '@/features/chat/utils/runSessionAction';
 import { t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 import { confirmDelete } from '@/shared/modals/ConfirmModal';
+
+const PROFILE_FILE_MENU_TITLES = {
+  soul: 'chat.bots.profile.menuSoul',
+  memory: 'chat.bots.profile.menuMemory',
+  user: 'chat.bots.profile.menuUser',
+} as const satisfies Record<string, TranslationKey>;
 
 /**
  * Surface flags and callbacks that decide which session actions are offered. `active` manages
@@ -270,8 +283,15 @@ export interface SessionGroupActionTarget {
 }
 
 export interface SessionActionsDeps {
-  plugin: Pick<ChatFeatureHost, 'app' | 'getConversationList' | 'conversationLifecycle' | 'sessionRuntimes' | 'projects'>;
+  plugin: Pick<ChatFeatureHost, 'app' | 'getConversationList' | 'conversationLifecycle' | 'sessionRuntimes' | 'projects' | 'providerHost' | 'botStatus'>;
   selection: SessionMultiSelection;
+}
+
+/** Hermes' own message says why a profile could not be copied or deleted. */
+function reportFailure(key: 'chat.bots.duplicate.failed' | 'chat.bots.delete.failed') {
+  return (error: unknown) => {
+    new Notice(`${t(key)} ${error instanceof Error ? error.message : String(error)}`, 10_000);
+  };
 }
 
 function sessionCount(count: number): string {
@@ -508,6 +528,83 @@ export class SessionActions {
   ): Menu {
     const { plugin } = this.deps;
     const menu = new Menu().setUseNativeMenu(false);
+    // Hermes Desktop's agent row: pin, hide, edit, and for a profile Bot its model, files, copy and delete. A Bot is
+    // never archived; its Bot Chat is permanent while the Bot exists.
+    if (isBotRecord(project)) {
+      menu.addItem(menuItem => menuItem
+        .setTitle(t(project.isPinned ? 'chat.bots.roster.unpin' : 'chat.bots.roster.pin'))
+        .setIcon(ROW_ACTION_ICONS[project.isPinned ? 'unpin' : 'pin'])
+        .onClick(() => {
+          runSessionAction(() => plugin.projects.setPinned(project.id, !project.isPinned), t('chat.bots.roster.failed'));
+        }));
+      menu.addItem(menuItem => menuItem
+        .setTitle(t(project.bot.hidden ? 'chat.bots.roster.show' : 'chat.bots.roster.hide'))
+        .setIcon(project.bot.hidden ? 'eye' : 'eye-off')
+        .onClick(() => {
+          runSessionAction(() => plugin.projects.setBotHidden(project.id, !project.bot.hidden), t('chat.bots.roster.failed'));
+        }));
+      menu.addItem(menuItem => menuItem
+        .setTitle(t('chat.projects.menu.edit'))
+        .setIcon('pencil')
+        .onClick(() => editBot(plugin, project)));
+      if (isChatOnlyBot(project)) {
+        menu.addItem(menuItem => menuItem
+          .setTitle(t('chat.bots.status.check'))
+          .setIcon('refresh-cw')
+          .onClick(() => { void plugin.botStatus.check(project.id); }));
+        return menu;
+      }
+      if (isProfileBot(project)) {
+        const status = presentBotStatus(plugin.botStatus.get(project.id), project.bot.profile.name);
+        menu.addItem(menuItem => menuItem
+          .setTitle(t('chat.bots.model.menu'))
+          .setIcon('cpu')
+          .onClick(() => openBotModel(plugin, project)));
+        if (status?.fixWithModelSetup) {
+          menu.addItem(menuItem => menuItem
+            .setTitle(t('chat.bots.model.setupInTerminal'))
+            .setIcon('terminal')
+            .onClick(() => setUpBotModelInTerminal(plugin, project)));
+        }
+        menu.addItem(menuItem => menuItem
+          .setTitle(t('chat.bots.status.check'))
+          .setIcon('refresh-cw')
+          .onClick(() => { void plugin.botStatus.check(project.id); }));
+        menu.addSeparator();
+        // Hermes keeps a profile Bot's soul and memory; the vault holds only its note.
+        for (const [file, icon] of [['soul', 'sparkles'], ['memory', 'brain'], ['user', 'user']] as const) {
+          menu.addItem(menuItem => menuItem
+            .setTitle(t(PROFILE_FILE_MENU_TITLES[file]))
+            .setIcon(icon)
+            .onClick(() => editBotProfileFile(plugin, project, file)));
+        }
+        menu.addItem(menuItem => menuItem
+          .setTitle(t('chat.bots.profile.openNote'))
+          .setIcon('file-text')
+          .onClick(() => openProjectMemory(plugin, project)));
+        menu.addSeparator();
+        menu.addItem(menuItem => menuItem
+          .setTitle(t('chat.bots.duplicate.menu'))
+          .setIcon('copy')
+          .onClick(() => { void duplicateBot(plugin, project).catch(reportFailure('chat.bots.duplicate.failed')); }));
+        menu.addItem((menuItem) => {
+          menuItem.setTitle(t('chat.bots.delete.menu')).setIcon(ROW_ACTION_ICONS.delete).setWarning(true);
+          if (conversations.some(isRunning)) {
+            menuItem.setDisabled(true);
+            return;
+          }
+          menuItem.onClick(() => {
+            void deleteBotWithProfile(plugin, project).catch(reportFailure('chat.bots.delete.failed'));
+          });
+        });
+        return menu;
+      }
+      menu.addItem(menuItem => menuItem
+        .setTitle(t('chat.projects.menu.openMemory'))
+        .setIcon('brain')
+        .onClick(() => openProjectMemory(plugin, project)));
+      return menu;
+    }
     if (project.isArchived) {
       menu.addItem(menuItem => menuItem
         .setTitle(t('chat.projects.menu.restore'))

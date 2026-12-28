@@ -1,6 +1,6 @@
 {
   "name": "claudian",
-  "version": "2.3.52",
+  "version": "1.0.0",
   "description": "Claudian - Claude Code embedded in Obsidian sidebar",
   "main": "main.js",
   "engines": {
@@ -27,7 +27,8 @@
     "version": "node scripts/sync-version.js && git add manifest.json",
     "test:cross-platform": "node scripts/run-cross-platform-tests.js",
     "mutation": "node scripts/run-mutation.mjs",
-    "smoke:obsidian": "node scripts/run-obsidian-smoke.mjs"
+    "smoke:obsidian": "node scripts/run-obsidian-smoke.mjs",
+    "skills:update": "node scripts/update-obsidian-skills.mjs"
   },
   "keywords": [
     "claude-code",

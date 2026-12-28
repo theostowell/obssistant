@@ -127,7 +127,7 @@ export function isProjectSectionKey(key: string): boolean {
 }
 
 /** Collapse key of a whole session-manager section; kept with the group keys so search expands it too. */
-export function sessionManagerSectionKey(section: 'projects' | 'sessions' | 'archived'): string {
+export function sessionManagerSectionKey(section: 'bots' | 'projects' | 'sessions' | 'archived'): string {
   return `section:${section}`;
 }
 

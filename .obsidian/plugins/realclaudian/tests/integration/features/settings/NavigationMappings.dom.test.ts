@@ -29,7 +29,7 @@ it('keeps and then persists the newer navigation draft when an older save comple
   const tab = new ClaudianSettingTab(host.app, createObsidianPlugin(host.app), host);
   const container = document.body.createDiv();
   try {
-    tab['renderGeneralTab'](container);
+    tab['renderObssistantAdvancedTab'](container);
     const row = within(container).getByRole('textbox', { name: t('settings.navMappings.name') }).closest<HTMLElement>('.setting-item')!;
     const input = within(row).getByRole('textbox') as HTMLTextAreaElement;
     const first = 'map k scrollUp\nmap j scrollDown\nmap f focusInput';

@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 
+import { isBotRecord } from '@/core/bots/botChat';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import {
   getProviderSettingsSnapshotWithModel,
@@ -16,6 +17,7 @@ import type {
 } from '@/core/providers/types';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
+import { composerPlaceholder } from '@/features/chat/composer/ComposerEditor';
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import { FileContextManager } from '@/features/chat/composer/FileContextManager';
@@ -370,7 +372,15 @@ export function buildTabRuntimeUI(
     conversation: core.session.runtime.model.conversationController,
   });
   options.registerCleanup('tab project chip', () => projectChip.destroy());
-  projectChip.refresh();
+  const refreshProject = (): void => {
+    projectChip.refresh();
+    // The side chat shows its own hint while it owns the composer.
+    if (runtimeRef.current()?.controllers.sideChatController.destination === 'side') return;
+    const project = plugin.projects.get(core.session.runtime.model.conversationController.project.projectId);
+    const hint = composerPlaceholder(isBotRecord(project) ? project.name : undefined);
+    if (dom.inputEl.placeholder !== hint) dom.inputEl.placeholder = hint;
+  };
+  refreshProject();
 
   const toolbar = buildInputToolbar(core, options, runtimeRef, onUserModified);
   const contextManagers = buildContextManagers(
@@ -416,7 +426,7 @@ export function buildTabRuntimeUI(
     contextUsageMeter: toolbar.contextUsageMeter,
     toolbarMenus: toolbar.menus,
     navigationSidebar,
-    projectChip,
+    refreshProject,
   };
   options.registerCleanup('tab prompt suggestion', () => ui.promptSuggestion.destroy());
 

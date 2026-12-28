@@ -15,13 +15,16 @@ export interface ConversationLifecycleStore {
   ensureAllConversationMetadataLoaded(): Promise<void>;
   getConversationList(): readonly Pick<ConversationMeta, 'id' | 'isArchived' | 'projectId'>[];
   deleteConversation(id: string): Promise<void>;
+  renameConversation(id: string, title: string): Promise<void>;
   setConversationArchived(id: string, isArchived: boolean): Promise<void>;
   setConversationsPlacement(ids: readonly string[], placement: ConversationPlacement): Promise<void>;
-  restoreConversations(ids: readonly string[]): Promise<void>;
+  /** `mirror: false` applies state the provider's sessions already have; nothing is sent back. */
+  restoreConversations(ids: readonly string[], options?: { mirror?: boolean }): Promise<void>;
   archiveProjectIfEmpty(projectId: string): Promise<void>;
   archiveConversationsIf(
     ids: readonly string[],
     shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+    options?: { mirror?: boolean },
   ): Promise<number>;
 }
 
@@ -34,8 +37,36 @@ export interface ConversationLifecycleSessions {
   whenSettled(conversationId: string): Promise<boolean>;
 }
 
+/**
+ * Mirrors a user's own pin, rename and delete onto the provider's session (Hermes), after the application write
+ * commits. Archive and restore are mirrored by the conversation store for every committed change.
+ */
+export interface ConversationLifecycleNativeSessions {
+  pinned(conversationIds: readonly string[]): void;
+  renamed(conversationId: string): void;
+  /** Called before the record is deleted; the returned call mirrors the committed delete. */
+  prepareDelete(conversationId: string): () => void;
+  /** Resolves once every change admitted so far has reached the provider. */
+  whenSettled(): Promise<void>;
+}
+
+/**
+ * What another app did to a provider session this vault shows (Hermes Desktop renamed, pinned, archived or deleted
+ * it). Omitted fields are unchanged.
+ */
+export type NativeSessionChange =
+  | { readonly conversationId: string; readonly deleted: true }
+  | {
+    readonly conversationId: string;
+    readonly deleted?: false;
+    readonly title?: string;
+    readonly isArchived?: boolean;
+    readonly isPinned?: boolean;
+  };
+
 export interface ConversationLifecycleDeps {
   readonly sessions: ConversationLifecycleSessions;
+  readonly nativeSessions?: ConversationLifecycleNativeSessions;
   readonly conversations: ConversationLifecycleStore;
   readonly projects: Pick<ProjectReader, 'get'> & Pick<ProjectMutations, 'setArchived'>;
   readonly views: { getAllViews(): readonly ChatViewHost[] };
@@ -64,6 +95,13 @@ export class ConversationLifecycle {
   /** Pins or unpins sessions in one batch; pinning affects only the session list. */
   async setPinned(conversationIds: readonly string[], isPinned: boolean): Promise<void> {
     await this.deps.conversations.setConversationsPlacement(conversationIds, { isPinned });
+    this.deps.nativeSessions?.pinned(conversationIds);
+  }
+
+  /** A user's rename. */
+  async rename(conversationId: string, title: string): Promise<void> {
+    await this.deps.conversations.renameConversation(conversationId, title);
+    this.deps.nativeSessions?.renamed(conversationId);
   }
 
   /**
@@ -72,6 +110,7 @@ export class ConversationLifecycle {
    */
   async setPlacement(conversationIds: readonly string[], placement: ConversationPlacement): Promise<void> {
     await this.deps.conversations.setConversationsPlacement(conversationIds, placement);
+    if (placement.isPinned !== undefined) this.deps.nativeSessions?.pinned(conversationIds);
   }
 
   /** Archives after closing the session's idle tabs, or restores it without opening one. */
@@ -162,6 +201,43 @@ export class ConversationLifecycle {
     await this.deps.conversations.restoreConversations(conversationIds);
   }
 
+  /** Resolves once the vault's own changes so far have reached the provider, so a read of its sessions sees them. */
+  async whenNativeSessionsSettled(): Promise<void> {
+    await this.deps.nativeSessions?.whenSettled();
+  }
+
+  /**
+   * Applies what another app already did to provider sessions, the way a user's change here is applied, but sends
+   * nothing back: the sessions already have it. A running session is left for the next sync; an archive first closes
+   * the session's idle tabs, as a user's archive does.
+   */
+  async adoptNativeChanges(changes: readonly NativeSessionChange[]): Promise<void> {
+    const archive: string[] = [];
+    const restore: string[] = [];
+    const pin = new Map<boolean, string[]>();
+    for (const change of changes) {
+      const id = change.conversationId;
+      if (this.isRunning(id)) continue;
+      if (change.deleted) {
+        await this.deps.conversations.deleteConversation(id);
+        continue;
+      }
+      if (change.title !== undefined) await this.deps.conversations.renameConversation(id, change.title);
+      if (change.isPinned !== undefined) pin.set(change.isPinned, [...pin.get(change.isPinned) ?? [], id]);
+      if (change.isArchived === true && await this.#closeTabsBeforeArchive(id)) archive.push(id);
+      if (change.isArchived === false) restore.push(id);
+    }
+    for (const [isPinned, ids] of pin) await this.deps.conversations.setConversationsPlacement(ids, { isPinned });
+    if (restore.length > 0) await this.deps.conversations.restoreConversations(restore, { mirror: false });
+    if (archive.length > 0) {
+      await this.deps.conversations.archiveConversationsIf(
+        archive,
+        conversation => !this.isRunning(conversation.id) && this.#boundTabs(conversation.id).length === 0,
+        { mirror: false },
+      );
+    }
+  }
+
   #memberIds(projectId: string, isArchived: boolean): string[] {
     return this.deps.conversations.getConversationList()
       .filter(conversation => conversation.projectId === projectId && !!conversation.isArchived === isArchived)
@@ -179,7 +255,9 @@ export class ConversationLifecycle {
         skippedCount += 1;
         continue;
       }
+      const mirrorDelete = this.deps.nativeSessions?.prepareDelete(conversationId);
       await this.deps.conversations.deleteConversation(conversationId);
+      mirrorDelete?.();
     }
     if (skippedCount === 0) return;
     new Notice(conversationIds.length === 1

@@ -48,6 +48,18 @@ export class ProviderInitializationBoundary {
     return this.registrations[providerId]?.providesSessionArchive === true;
   }
 
+  getBotProfileProviderIds(): ProviderId[] {
+    return Object.entries(this.registrations)
+      .filter(([, registration]) => registration?.providesBotProfiles)
+      .map(([providerId]) => providerId);
+  }
+
+  getChatOnlyBotProviderIds(): ProviderId[] {
+    return Object.entries(this.registrations)
+      .filter(([, registration]) => registration?.providesChatOnlyBots)
+      .map(([providerId]) => providerId);
+  }
+
   getAgentSkillProviderIds(): ProviderId[] {
     return Object.entries(this.registrations)
       .filter(([, registration]) => registration?.consumesAgentSkills)

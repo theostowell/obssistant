@@ -29,7 +29,7 @@ import { renderStoredThinkingBlock } from '@/features/chat/rendering/ThinkingBlo
 import { updateToolCallResult } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { isSilentWriteStdinTool, renderToolCard } from '@/features/chat/rendering/tools/toolCardDispatch';
 import { TranscriptFollow } from '@/features/chat/rendering/TranscriptFollow';
-import { createWelcomeElement } from '@/features/chat/rendering/WelcomeRenderer';
+import { createWelcomeElement, type WelcomeContent } from '@/features/chat/rendering/WelcomeRenderer';
 import { type ConversationDirectoryEntry, formatConversationDirectoryTitle, getRenderedConversationDirectory } from '@/features/chat/utils/conversationDirectoryTitle';
 import { t } from '@/i18n/i18n';
 import { imageAttachmentPreview, ImagePreviewModal, type ImagePreviewSource } from '@/shared/modals/ImagePreviewModal';
@@ -323,7 +323,7 @@ export class MessageRenderer {
    */
   renderMessages(
     messages: ChatMessage[],
-    getGreeting: () => string,
+    getGreeting: () => string | WelcomeContent,
     live?: LiveTranscriptOptions,
   ): HTMLElement {
     this.#markdown.release();

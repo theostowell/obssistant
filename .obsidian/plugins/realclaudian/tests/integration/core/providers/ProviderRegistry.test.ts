@@ -141,6 +141,10 @@ describe('ProviderRegistry', () => {
         pi: { enabled: true },
       },
     })).toEqual(['claude', 'codex', 'grok', 'pi', 'opencode']);
+    // Obssistant's own agent leads new tabs once it is enabled.
+    expect(ProviderRegistry.getBlankTabProviderIds({
+      providerConfigs: { hermes: { enabled: true } },
+    })).toEqual(['hermes', 'claude']);
   });
 
   it('exposes title generation models only from enabled providers', () => {
