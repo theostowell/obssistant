@@ -824,8 +824,10 @@
         "creating": "Creating…",
         "created": "{name} is ready. Say hello in its Bot Chat.",
         "open": "Set up your Hermes bot",
+        "openServer": "Connect to my server",
+        "openLocal": "Use Hermes on this computer",
         "openGrok": "Use my Grok Bots",
-        "welcome": "This vault has no bot yet. Set one up for a Bot Chat that never resets, plus throwaway sub-sessions.",
+        "welcome": "Where do your bots run?",
         "command": "Set up Hermes bot",
         "connectServer": "Connect to a server",
         "serverDesc": "Enter the address you use for SSH. Your bot runs on that server, and nothing gets installed on this computer.",
@@ -1368,6 +1370,16 @@
       "remotes": {
         "name": "Remote Hermes",
         "desc": "Servers whose bots you can use, one per line: a name, the SSH destination and the vault's folder on that machine, such as \"vps root@box.example.ts.net /root/vault\". Obssistant connects over SSH with the keys in your SSH agent. New Bot → Connect to a server adds one for you."
+      },
+      "machines": {
+        "heading": "Where your bots run",
+        "connectDesc": "Every bot on the server joins this vault. You can connect more than one server.",
+        "notUsed": "Not used by this vault.",
+        "use": "Use this computer",
+        "bots": "Bots in this vault: {count}.",
+        "disconnect": "Disconnect",
+        "disconnectLabel": "Disconnect {machine}",
+        "disconnectConfirm": "Disconnect {machine}? Its bots and their chats leave this vault. They stay in Hermes and come back if you connect again. Names and notes you gave them here are removed."
       },
       "serverReady": "Using Hermes on {server}. Nothing needs installing on this computer.",
       "serverUnreachable": "Could not reach Hermes on {server}: {message}"

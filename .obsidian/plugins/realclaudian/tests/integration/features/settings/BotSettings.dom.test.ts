@@ -193,9 +193,36 @@ it('pins and hides a Bot from its page, keeping the page open as the Bots change
 const grokBots = (projects: ProjectService) => projects.list().filter(isProfileBot)
   .filter(bot => bot.bot.profile.providerId === 'grokbot');
 
-const tabButton = (ui: Awaited<ReturnType<typeof openBotsTab>>['ui'], id: 'bots' | 'grok') => (
+const tabButton = (ui: Awaited<ReturnType<typeof openBotsTab>>['ui'], id: 'bots' | 'grok' | 'hermes') => (
   ui.getByRole('button', { name: t(`settings.tabs.${id}`) })
 );
+
+it('lists the machines the bots run on, and disconnects one without touching Hermes', async () => {
+  const { ui, container, profiles, projects, main, helper } = await openBotsTab();
+  profiles.servers = [{ name: 'vps', folder: '/root/vault' }];
+  const remote = await projects.create({
+    name: 'Remote', instructions: '', memoryPath: '.obssistant/bots/default@vps/default@vps.md',
+    bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'default@vps' } },
+  });
+  // A server's Bot is the vault's main one, ahead of this computer's.
+  expect(findProfileBot(projects)?.id).toBe(remote.id);
+
+  fireEvent.click(tabButton(ui, 'hermes'));
+  await ui.findByText(`/root/vault · ${t('settings.hermes.machines.bots', { count: '1' })}`);
+  expect(ui.getByRole('button', { name: t('chat.bots.setup.connectServer') })).toBeDefined();
+  expect(await axe(container)).toHaveNoViolations();
+
+  const thisComputer = t('chat.bots.setup.thisComputer');
+  fireEvent.click(ui.getByRole('button', { name: t('settings.hermes.machines.disconnectLabel', { machine: thisComputer }) }));
+  const dialog = await screen.findByRole('dialog', { name: t('common.confirm') });
+  fireEvent.click(within(dialog).getByRole('button', { name: t('settings.hermes.machines.disconnect') }));
+  await ui.findByRole('button', { name: t('settings.hermes.machines.use') });
+  expect(projects.get(main.id)).toBeNull();
+  expect(projects.get(helper.id)).toBeNull();
+  expect(projects.get(remote.id)).not.toBeNull();
+  // Chats without a Bot move off this computer too. The fake would throw had a profile been deleted.
+  await waitFor(() => expect(profiles.disconnects).toEqual([{ machine: '', fallback: 'default@vps' }]));
+});
 
 it('signs in to Grok Bots in the browser from their own tab, lists them, and takes them out on sign-out', async () => {
   const { ui, container, projects, main, grok } = await openBotsTab();

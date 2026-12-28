@@ -8,10 +8,10 @@ import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import { botOfProject, findDefaultBot, openBotChat } from '@/features/chat/bots/botActions';
-import { openBotSetup } from '@/features/chat/bots/BotSetupModal';
+import { type BotSetupStart, openBotSetup } from '@/features/chat/bots/BotSetupModal';
 import { GrokBotSignInModal } from '@/features/chat/bots/GrokBotSignIn';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
-import { BOT_SETUP_REQUEST_EVENT, GROK_BOT_REQUEST_EVENT } from '@/features/chat/rendering/WelcomeRenderer';
+import { GROK_BOT_REQUEST_EVENT, LOCAL_BOT_REQUEST_EVENT, SERVER_BOT_REQUEST_EVENT } from '@/features/chat/rendering/WelcomeRenderer';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
@@ -258,11 +258,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   /** Opens the bot setup; the new Bot's Bot Chat opens when it is created. */
-  openBotSetup(): void {
+  openBotSetup(start?: BotSetupStart): void {
     openBotSetup(this.plugin, bot => openBotChat(this.plugin, bot, {
       onSelectConversation: id => this.openSession(id),
       onStartProjectConversation: projectId => this.startBotDraft(projectId),
-    }));
+    }), start);
   }
 
   /** The Bot the shown session works under, else the vault's default Bot; the bot bar marks it. */
@@ -331,8 +331,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   private needsBot = false;
   private botSetupListenerEl: HTMLElement | null = null;
-  private readonly onBotSetupRequest = (): void => this.openBotSetup();
-  private readonly onGrokBotRequest = (): void => { new GrokBotSignInModal(this.plugin).open(); };
+  private readonly welcomeRequests = [
+    [SERVER_BOT_REQUEST_EVENT, (): void => this.openBotSetup('server')],
+    [LOCAL_BOT_REQUEST_EVENT, (): void => this.openBotSetup('this-computer')],
+    [GROK_BOT_REQUEST_EVENT, (): void => { new GrokBotSignInModal(this.plugin).open(); }],
+  ] as const;
 
   async onOpen() {
     const span = StartupProfiler.start('view-open');
@@ -365,10 +368,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     }
     // The welcome's setup buttons, from any tab; bound once per content element across reopens.
     if (this.botSetupListenerEl !== container) {
-      this.botSetupListenerEl?.removeEventListener(BOT_SETUP_REQUEST_EVENT, this.onBotSetupRequest);
-      this.botSetupListenerEl?.removeEventListener(GROK_BOT_REQUEST_EVENT, this.onGrokBotRequest);
-      container.addEventListener(BOT_SETUP_REQUEST_EVENT, this.onBotSetupRequest);
-      container.addEventListener(GROK_BOT_REQUEST_EVENT, this.onGrokBotRequest);
+      for (const [event, listener] of this.welcomeRequests) {
+        this.botSetupListenerEl?.removeEventListener(event, listener);
+        container.addEventListener(event, listener);
+      }
       this.botSetupListenerEl = container;
     }
 

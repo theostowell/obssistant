@@ -16,8 +16,8 @@ To get updates automatically, install the [BRAT](https://github.com/TfTHacker/ob
 
 ## Connect your bot
 
-- **Hermes on a server:** choose "Set up your Hermes bot" on the welcome screen (or run "Set up Hermes bot" from the command palette), enter the address you use for SSH and the folder on the server that holds your vault, then choose Connect.
-- **Hermes on this computer:** in the same window, choose "Use this computer instead".
+- **Hermes on a server:** choose "Connect to my server" on the welcome screen (or later under Settings → Obssistant → Hermes), enter the address you use for SSH and the folder on the server that holds your vault, then choose Connect. Every bot on the server joins your vault.
+- **Hermes on this computer:** choose "Use Hermes on this computer". Obssistant never adds these bots unless you do.
 - **Grok Bots:** choose "Use my Grok Bots" on the welcome screen, or sign in under Settings → Obssistant → Grok Bots.
 
 A bot on a server works in the server's own copy of your vault. Keep that folder in sync yourself, for example with Obsidian Sync (Obsidian Headless), Git or Syncthing.

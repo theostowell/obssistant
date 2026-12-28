@@ -5,8 +5,9 @@ import { renderBotAvatar } from '@/shared/components/BotAvatar';
 
 const WELCOME_BRAND_NAME = 'Obssistant';
 
-/** These bubble from the welcome's setup buttons to the chat view, which opens the bot setup or the Grok Bot sign-in. */
-export const BOT_SETUP_REQUEST_EVENT = 'obssistant:bot-setup';
+/** These bubble from the welcome's buttons to the chat view: connect a server, use this computer, use Grok Bots. */
+export const SERVER_BOT_REQUEST_EVENT = 'obssistant:server-bots';
+export const LOCAL_BOT_REQUEST_EVENT = 'obssistant:local-bots';
 export const GROK_BOT_REQUEST_EVENT = 'obssistant:grok-bots';
 const WELCOME_AVATAR_SIZE = 76;
 
@@ -24,7 +25,7 @@ export interface WelcomeBot {
 export interface WelcomeContent {
   readonly greeting?: string;
   readonly bot?: WelcomeBot | null;
-  /** The vault has no Hermes bot yet: offer to set one up. */
+  /** The vault has no bot yet: ask where the user's bots run. */
   readonly offerSetup?: boolean;
 }
 
@@ -60,7 +61,8 @@ export function renderWelcomeContent(
       const button = setup.createEl('button', { cls, text, attr: { type: 'button' } });
       button.addEventListener('click', () => { button.dispatchEvent(new CustomEvent(event, { bubbles: true })); });
     };
-    addButton(t('chat.bots.setup.open'), BOT_SETUP_REQUEST_EVENT, 'mod-cta');
+    addButton(t('chat.bots.setup.openServer'), SERVER_BOT_REQUEST_EVENT, 'mod-cta');
+    addButton(t('chat.bots.setup.openLocal'), LOCAL_BOT_REQUEST_EVENT);
     addButton(t('chat.bots.setup.openGrok'), GROK_BOT_REQUEST_EVENT);
   }
 

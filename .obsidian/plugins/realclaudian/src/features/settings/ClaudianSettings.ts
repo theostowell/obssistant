@@ -32,6 +32,7 @@ import {
   renderSessionsSettings,
   renderTitleSettings,
 } from '@/features/settings/sections/generalSection';
+import { HermesMachinesSection } from '@/features/settings/sections/HermesMachinesSection';
 import type { SettingsSectionContext } from '@/features/settings/sections/SettingsSectionContext';
 import { setLocale, t } from '@/i18n/i18n';
 import type { Locale } from '@/i18n/types';
@@ -61,12 +62,14 @@ export class ClaudianSettingTab extends PluginSettingTab {
   private readonly textEdits: DebouncedSettingsWriter<ClaudianSettings>;
   private readonly botSettings: BotSettingsSection | null;
   private readonly grokBotSettings: GrokBotSignIn | null;
+  private readonly machines: HermesMachinesSection | null;
 
   /** `bots` is absent where no Bots are loaded; the Bots and Grok Bots tabs are left out then. */
   constructor(app: App, plugin: Plugin, host: SettingsFeatureHost, bots: BotSettingsHost | null = null) {
     super(app, plugin);
     this.host = host;
     this.botSettings = bots ? new BotSettingsSection(bots) : null;
+    this.machines = bots ? new HermesMachinesSection(bots) : null;
     this.grokBotSettings = bots && GrokBotSignIn.isAvailable() ? new GrokBotSignIn(bots) : null;
     this.textEdits = new DebouncedSettingsWriter(async (mutation) => {
       let promptChanged = false;
@@ -95,6 +98,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     this.disposeProviderSettingsRenders();
     this.disposeSkillsTab();
     this.botSettings?.dispose();
+    this.machines?.dispose();
     this.grokBotSettings?.dispose();
     const renderGeneration = ++this.renderGeneration;
     containerEl.empty();
@@ -210,8 +214,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
         lazyPanels.set('bots', () => { if (!bots.hasChildNodes()) botSettings.render(bots); });
       }
 
+      const machines = tabContents.get('hermes')!.createDiv();
       const connection = tabContents.get('hermes')!.createDiv({ cls: 'claudian-settings-agent-connection' });
-      lazyPanels.set('hermes', () => { void renderProviderPanel(agent, connection, 'connection'); });
+      lazyPanels.set('hermes', () => {
+        if (!machines.hasChildNodes()) void this.machines?.render(machines);
+        void renderProviderPanel(agent, connection, 'connection');
+      });
 
       const grok = tabContents.get('grok');
       if (grok) lazyPanels.set('grok', () => { if (!grok.hasChildNodes()) void this.grokBotSettings?.render(grok); });
@@ -249,6 +257,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       this.disposeProviderSettingsRenders();
       this.disposeSkillsTab();
       this.botSettings?.dispose();
+      this.machines?.dispose();
       this.grokBotSettings?.dispose();
       this.refreshTitleModelOptions = null;
       this.syncProviderEnablement = null;

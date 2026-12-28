@@ -44,11 +44,14 @@ export function botMachine(bot: BotRecord): string {
 
 /**
  * The vault's main Bot that is a provider profile, if it has one: the first one pinned to the top of the Bots list,
- * else the first one listed, preferring Bots that are not hidden, and Obssistant's own agent over chat-only Bots.
+ * else the first one listed, preferring Bots that are not hidden, Obssistant's own agent over chat-only Bots, and a
+ * server's Bots over this computer's.
  */
 export function findProfileBot(projects: Pick<ProjectReader, 'list'>): ProfileBotRecord | null {
   const live = projects.list().filter((project): project is ProfileBotRecord => isProfileBot(project) && !project.isArchived);
-  const rank = (bot: ProfileBotRecord) => (isChatOnlyBot(bot) ? 4 : 0) + (bot.bot.hidden ? 2 : 0) + (bot.isPinned ? 0 : 1);
+  const rank = (bot: ProfileBotRecord) => (
+    (isChatOnlyBot(bot) ? 8 : 0) + (bot.bot.hidden ? 4 : 0) + (bot.isPinned ? 0 : 2) + (botMachine(bot) ? 0 : 1)
+  );
   return live.reduce<ProfileBotRecord | null>((best, bot) => (!best || rank(bot) < rank(best) ? bot : best), null);
 }
 

@@ -1,4 +1,5 @@
 import type {
+  BotProfileServer,
   BotProfileSettingChange,
   BotProfileSettings,
   BotProfileStatus,
@@ -56,8 +57,18 @@ export class BotProfilesFake implements ProviderBotProfiles {
     return this;
   }
 
-  listServers(): [] {
-    return [];
+  servers: BotProfileServer[] = [];
+
+  listServers(): readonly BotProfileServer[] {
+    return this.servers;
+  }
+
+  /** What the provider was connected to after each disconnect. */
+  readonly disconnects: Array<{ machine: string; fallback: string | null }> = [];
+
+  async disconnect(machine: string, fallback: string | null): Promise<void> {
+    this.disconnects.push({ machine, fallback });
+    this.servers = this.servers.filter(server => server.name !== machine);
   }
 
   connectServer(): Promise<never> {
@@ -97,6 +108,7 @@ export class BotProfilesFake implements ProviderBotProfiles {
     return next;
   }
 
+  connectThisComputer(): never { return notModeled('connectThisComputer'); }
   checkInstallation(): never { return notModeled('checkInstallation'); }
   runInstallerInTerminal(): never { return notModeled('runInstallerInTerminal'); }
   runUpdateInTerminal(): never { return notModeled('runUpdateInTerminal'); }

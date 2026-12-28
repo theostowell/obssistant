@@ -398,6 +398,8 @@ describe('ClaudianView with sessions off (Bots only)', () => {
       installCommand: 'install hermes',
       checkInstallation: async () => ({ status: 'ready' }),
       listServers: () => [],
+      connectThisComputer: async () => undefined,
+      disconnect: async () => { throw new Error('Disconnecting is not modeled by this test.'); },
       connectServer: async () => { throw new Error('Servers are not modeled by this test.'); },
       serverSetupCommand: () => { throw new Error('Servers are not modeled by this test.'); },
       runServerSetupInTerminal: async () => { throw new Error('Servers are not modeled by this test.'); },
@@ -481,10 +483,12 @@ describe('ClaudianView with sessions off (Bots only)', () => {
   it('shows only the setup without a Bot, and lands on the first Bot that arrives', async () => {
     useHermesBotProfiles();
     const { view, manager, contentEl, plugin } = await openBotView([], { boundBotChat: false });
-    const setup = () => within(contentEl.querySelector<HTMLElement>('.claudian-welcome')!).queryByRole('button', { name: t('chat.bots.setup.open') });
+    const setup = () => within(contentEl.querySelector<HTMLElement>('.claudian-welcome')!).queryByRole('button', { name: t('chat.bots.setup.openServer') });
     await waitFor(() => expect(contentEl.classList.contains('claudian-needs-bot')).toBe(true));
     expect(setup()).not.toBeNull();
-    expect(within(contentEl).getByRole('button', { name: t('chat.bots.setup.openGrok') })).toBeDefined();
+    for (const other of [t('chat.bots.setup.openLocal'), t('chat.bots.setup.openGrok')]) {
+      expect(within(contentEl).getByRole('button', { name: other })).toBeDefined();
+    }
 
     (plugin.projects as ReturnType<typeof createProjectsFake>).put(projectRecord({
       id: 'bot', name: 'Obssistant', bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'obssistant' } },
@@ -529,7 +533,7 @@ describe('ClaudianView with sessions off (Bots only)', () => {
     const { manager, contentEl } = await openBotView([legacy]);
     const open = vi.spyOn(BotSetupModal.prototype, 'open').mockImplementation(() => undefined);
 
-    const setup = await within(contentEl).findByRole('button', { name: t('chat.bots.setup.open') });
+    const setup = await within(contentEl).findByRole('button', { name: t('chat.bots.setup.openServer') });
     expect(manager.getActiveTab()?.conversationId).toBeNull();
     fireEvent.click(setup);
     expect(open).toHaveBeenCalledTimes(1);

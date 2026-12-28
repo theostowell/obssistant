@@ -1,6 +1,6 @@
 import { Notice } from 'obsidian';
 
-import { isProfileBot, type ProfileBotRecord } from '@/core/bots/botChat';
+import { botMachine, isProfileBot, type ProfileBotRecord } from '@/core/bots/botChat';
 import { BOT_PROFILE_NAME_PATTERN, botProfileNameFrom, type BotProfileServer } from '@/core/providers/bots/ProviderBotProfiles';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -11,14 +11,19 @@ import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
 import { DEFAULT_BOT_SOUL } from './BotEditorModal';
 import { type BotProfileProvider, resolveBotProfileProvider } from './botProfiles';
-import { type BotRosterHost, profileBotNotePath, syncProviderBots } from './botRoster';
+import { type BotRosterHost, hasBotsFrom, profileBotNotePath, syncProviderBots } from './botRoster';
 
 export type BotSetupHost = Pick<BotRosterHost, 'app' | 'projects' | 'providerHost'>;
+
+/** Where the user chose to have Hermes; undefined: the machines the vault already uses, or a server when there are none. */
+export type BotSetupStart = 'server' | 'this-computer' | undefined;
 
 /** One owner for the dialog's lifecycle: what the Hermes check found, and whether a bot is being created. */
 type SetupPhase =
   | { readonly kind: 'checking' }
   | { readonly kind: 'no-provider' }
+  /** Asking for the user's server. */
+  | { readonly kind: 'server'; readonly provider: BotProfileProvider }
   | { readonly kind: 'not-installed'; readonly provider: BotProfileProvider }
   | { readonly kind: 'unavailable'; readonly provider: BotProfileProvider }
   | { readonly kind: 'connecting'; readonly provider: BotProfileProvider }
@@ -28,9 +33,9 @@ type SetupPhase =
 const DEFAULT_BOT_NAME = 'Obssistant';
 
 /**
- * Sets up the vault's Bot from zero. Without Hermes on this computer it asks for the user's server first: its bots
- * join the vault as soon as it connects, and a server that isn't ready is set up by one command in a terminal. With
- * Hermes here (or on a connected server) it creates a profile, as Hermes Bot Mode's "New Agent", rooted at the vault
+ * Sets up the vault's Bot from zero. It asks for the user's server first, or takes this computer when the user chooses
+ * it, even if Hermes is installed here: nothing is picked for them. The bots there join the vault at once, and a server
+ * that isn't ready is set up by one command in a terminal. On a machine the vault already uses it creates a profile, as Hermes Bot Mode's "New Agent", rooted at the vault
  * and with the name, description and soul the user gives it. The Bot is that profile; Hermes owns its soul, memory and
  * sessions.
  */
@@ -56,12 +61,11 @@ export class BotSetupModal extends AccessibleModal {
   private location: BotProfileServer | null = null;
   /** What was typed to connect a server, and why it failed; null while its fields are not shown. */
   private serverDraft: { ssh: string; folder: string; error: string } | null = null;
-  /** A server is offered first, until the user picks this computer. */
-  private serverOffered = false;
 
   constructor(
     private readonly host: BotSetupHost,
     private readonly onCreated: (bot: ProfileBotRecord) => void | Promise<void>,
+    private start: BotSetupStart,
   ) {
     super(host.app);
   }
@@ -167,17 +171,16 @@ export class BotSetupModal extends AccessibleModal {
     const { phase } = this;
     this.statusEl.setText(phase.kind === 'ready' && this.location
       ? t('chat.bots.setup.serverReady', { server: this.location.name })
-      : t(phase.kind === 'not-installed' && this.serverDraft ? 'chat.bots.setup.serverDesc' : STATUS_TEXT[phase.kind]));
+      : t(STATUS_TEXT[phase.kind]));
     this.folderEl.setText(t('chat.bots.setup.folder', {
       path: this.location?.folder ?? this.host.providerHost.workingDirectory ?? '',
     }));
     this.statusActionsEl.empty();
-    const installing = phase.kind === 'not-installed' && !this.serverDraft;
-    if (installing) this.renderInstall(phase.provider);
-    if (installing || phase.kind === 'unavailable' || phase.kind === 'no-provider') {
+    if (phase.kind === 'not-installed') this.renderInstall(phase.provider);
+    if (phase.kind === 'not-installed' || phase.kind === 'unavailable' || phase.kind === 'no-provider') {
       this.addStatusButton(t('chat.bots.setup.checkAgain'), () => { void this.check(); });
     }
-    if (phase.kind === 'not-installed' || phase.kind === 'unavailable' || phase.kind === 'ready') {
+    if (phase.kind === 'server' || phase.kind === 'not-installed' || phase.kind === 'unavailable' || phase.kind === 'ready') {
       this.renderServer(phase.provider, phase.kind);
     }
     this.renderLocation(phase.kind === 'ready');
@@ -193,18 +196,19 @@ export class BotSetupModal extends AccessibleModal {
   }
 
   /** The other way to have Hermes: a server that already runs it. */
-  private renderServer(provider: BotProfileProvider, status: 'not-installed' | 'unavailable' | 'ready'): void {
+  private renderServer(provider: BotProfileProvider, status: 'server' | 'not-installed' | 'unavailable' | 'ready'): void {
     const draft = this.serverDraft;
     if (!draft) {
       this.addStatusButton(t('chat.bots.setup.connectServer'), () => {
         this.openServerDraft();
-        this.render();
+        if (status === 'ready') this.render();
+        else this.setPhase({ kind: 'server', provider });
         this.statusActionsEl.querySelector('input')?.focus();
       }, status === 'not-installed' && process.platform !== 'darwin');
       return;
     }
     const form = this.statusActionsEl.createDiv({ cls: 'claudian-bot-setup-server' });
-    if (status !== 'not-installed') {
+    if (status === 'ready') {
       form.createEl('p', { cls: 'setting-item-description', text: t('chat.bots.setup.serverDesc') });
     }
     const fields = [
@@ -224,10 +228,11 @@ export class BotSetupModal extends AccessibleModal {
     }
     this.addStatusButton(t('chat.bots.setup.connect'), () => { void this.connect(provider); }, true);
     if (draft.error) this.renderServerSetup(provider, draft);
-    if (status === 'not-installed') {
+    if (status === 'server') {
       this.addStatusButton(t('chat.bots.setup.useThisComputer'), () => {
         this.serverDraft = null;
-        this.render();
+        this.start = 'this-computer';
+        void this.check();
       });
     }
   }
@@ -249,7 +254,6 @@ export class BotSetupModal extends AccessibleModal {
   }
 
   private openServerDraft(): void {
-    this.serverOffered = true;
     const vault = (this.host.providerHost.workingDirectory ?? '').split(/[\\/]/).pop() ?? '';
     const folder = vault.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'vault';
     this.serverDraft = { error: '', folder: `~/${folder}`, ssh: '' };
@@ -264,15 +268,10 @@ export class BotSetupModal extends AccessibleModal {
       const server = await provider.profiles.connectServer(draft.ssh, draft.folder);
       await syncProviderBots(this.host, provider.providerId);
       if (this.closed) return;
-      const bots = this.host.projects.list().filter(isProfileBot)
-        .filter(({ bot }) => bot.profile.providerId === provider.providerId && bot.profile.name.endsWith(`@${server.name}`));
-      const first = bots.find(({ bot }) => bot.profile.name === `default@${server.name}`) ?? bots[0];
       this.serverDraft = null;
-      if (first) {
-        new Notice(t('chat.bots.setup.serverConnected', { server: server.name, count: String(bots.length) }));
+      this.start = undefined;
+      if (await this.openBotFrom(provider, server.name)) {
         if (server.isFolderEmpty) new Notice(t('chat.bots.setup.serverFolderEmpty', { path: server.folder }), 0);
-        this.close();
-        await this.onCreated(first);
         return;
       }
       this.location = server;
@@ -281,6 +280,20 @@ export class BotSetupModal extends AccessibleModal {
       draft.error = error instanceof Error ? error.message : String(error);
       this.setPhase(phase);
     }
+  }
+
+  /** Closes on a machine's main bot (Hermes' default one, else the first) once its bots are in the vault; false: it has none. */
+  private async openBotFrom(provider: BotProfileProvider, machine: string): Promise<boolean> {
+    const bots = this.host.projects.list().filter(isProfileBot)
+      .filter(bot => bot.bot.profile.providerId === provider.providerId && botMachine(bot) === machine);
+    const first = bots.find(({ bot }) => bot.profile.name.split('@')[0] === 'default') ?? bots[0];
+    if (!first) return false;
+    new Notice(t('chat.bots.setup.serverConnected', {
+      server: machine || t('chat.bots.setup.thisComputer'), count: String(bots.length),
+    }));
+    this.close();
+    await this.onCreated(first);
+    return true;
   }
 
   /** Asked only when there is a choice. */
@@ -330,14 +343,25 @@ export class BotSetupModal extends AccessibleModal {
         this.setPhase({ kind: 'no-provider' });
         return;
       }
-      const { status } = await provider.profiles.checkInstallation();
       const servers = provider.profiles.listServers();
+      const takesThisComputer = this.start === 'this-computer';
+      const usesThisComputer = takesThisComputer || hasBotsFrom(this.host.projects, '');
+      if (this.start === 'server' || (!usesThisComputer && servers.length === 0)) {
+        if (!this.serverDraft) this.openServerDraft();
+        this.setPhase({ kind: 'server', provider });
+        return;
+      }
+      const status = usesThisComputer ? (await provider.profiles.checkInstallation()).status : 'not-installed';
+      if (this.closed) return;
+      if (takesThisComputer && status === 'ready') {
+        await provider.profiles.connectThisComputer();
+        await syncProviderBots(this.host, provider.providerId, { addThisComputer: true });
+        if (this.closed || await this.openBotFrom(provider, '')) return;
+      }
       this.locations = [...(status === 'ready' ? [null] : []), ...servers];
       const chosen = this.locations.find(location => location?.name === this.location?.name);
       this.location = chosen ?? this.locations[0] ?? null;
-      const kind = servers.length > 0 ? 'ready' : status;
-      if (kind === 'not-installed' && !this.serverOffered) this.openServerDraft();
-      this.setPhase({ kind, provider });
+      this.setPhase({ kind: takesThisComputer || servers.length === 0 ? status : 'ready', provider });
     } catch {
       this.setPhase({ kind: 'no-provider' });
     }
@@ -400,6 +424,7 @@ function copyCommand(command: string): void {
 const STATUS_TEXT = {
   'checking': 'chat.bots.setup.checking',
   'no-provider': 'chat.bots.setup.noProvider',
+  'server': 'chat.bots.setup.serverDesc',
   'not-installed': 'chat.bots.setup.notInstalled',
   'unavailable': 'chat.bots.setup.unavailable',
   'connecting': 'chat.bots.setup.connecting',
@@ -408,6 +433,10 @@ const STATUS_TEXT = {
 } as const satisfies Record<SetupPhase['kind'], string>;
 
 /** Opens the Bot setup; `onCreated` runs with the new Bot after the dialog closes, such as to open its Bot Chat. */
-export function openBotSetup(host: BotSetupHost, onCreated: (bot: ProfileBotRecord) => void | Promise<void>): void {
-  new BotSetupModal(host, onCreated).open();
+export function openBotSetup(
+  host: BotSetupHost,
+  onCreated: (bot: ProfileBotRecord) => void | Promise<void>,
+  start?: BotSetupStart,
+): void {
+  new BotSetupModal(host, onCreated, start).open();
 }

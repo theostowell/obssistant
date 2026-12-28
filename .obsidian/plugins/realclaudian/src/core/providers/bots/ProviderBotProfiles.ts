@@ -55,6 +55,14 @@ export interface ProviderBotProfiles extends ProviderBotChats {
   readonly installCommand: string;
   /** Whether the CLI is installed and can serve the chat protocol. */
   checkInstallation(): Promise<BotProfileInstallation>;
+  /** Connects the provider to its default profile on this machine when it has no profile yet. */
+  connectThisComputer(): Promise<void>;
+  /**
+   * Stops using a machine (a server's name, or '' for this one). Nothing on it changes. When the provider was
+   * connected to a profile there, it is connected to `fallback` instead (none: no profile). Callers take its Bots out
+   * of the vault first.
+   */
+  disconnect(machine: string, fallback: string | null): Promise<void>;
   /** The user's servers a profile can live on instead of this machine: its key is then `<profile>@<name>`. */
   listServers(): readonly BotProfileServer[];
   /**

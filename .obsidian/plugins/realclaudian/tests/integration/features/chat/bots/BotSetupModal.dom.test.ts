@@ -7,7 +7,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import type { ProviderWorkspaceServices } from '@/core/providers/types';
 import type { ProjectCreateInput, ProjectRecord } from '@/core/types';
 import { DEFAULT_BOT_SOUL } from '@/features/chat/bots/BotEditorModal';
-import { type BotSetupHost, openBotSetup } from '@/features/chat/bots/BotSetupModal';
+import { type BotSetupHost, type BotSetupStart, openBotSetup } from '@/features/chat/bots/BotSetupModal';
 import { t } from '@/i18n/i18n';
 import { BUILT_IN_PROVIDER_MODULES } from '@/providers';
 
@@ -19,6 +19,8 @@ function fakeProfiles(installations: BotProfileInstallation['status'][], failure
   const servers: BotProfileServer[] = [];
   const profiles: ProviderBotProfiles = {
     listServers: () => servers,
+    connectThisComputer: vi.fn(async () => undefined),
+    disconnect: async () => { throw new Error('Disconnecting is not modeled by this test.'); },
     connectServer: vi.fn(async (ssh: string, folder: string) => {
       const [refusal] = refusals.splice(0, 1);
       if (refusal) throw new Error(refusal);
@@ -87,12 +89,12 @@ function projectsRecorder() {
   };
 }
 
-function open(profiles: ProviderBotProfiles) {
+function open(profiles: ProviderBotProfiles, start?: BotSetupStart) {
   useBotProfileProvider(profiles);
   const projects = projectsRecorder();
   const onCreated = vi.fn<(bot: ProfileBotRecord) => void>();
   const host = { app: new App(), projects, providerHost: { workingDirectory: VAULT } } as unknown as BotSetupHost;
-  openBotSetup(host, onCreated);
+  openBotSetup(host, onCreated, start);
   const modal = document.body.querySelector<HTMLElement>('.claudian-bot-setup-modal')!;
   const button = (label: string) => [...modal.querySelectorAll('button')].find(b => b.textContent === label)!;
   const input = (label: string) => modal.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
@@ -117,7 +119,7 @@ it('installs, checks and creates a Hermes profile rooted at the vault, then hand
 
   await vi.waitFor(() => expect(status()).toBe(t('chat.bots.setup.serverDesc')));
   button(t('chat.bots.setup.useThisComputer')).click();
-  expect(status()).toBe(t('chat.bots.setup.notInstalled'));
+  await vi.waitFor(() => expect(status()).toBe(t('chat.bots.setup.notInstalled')));
   expect(modal.querySelector('.claudian-hermes-install-command code')?.textContent).toBe(profiles.installCommand);
   expect(create.disabled).toBe(true);
   expect(input(t('chat.bots.editor.name')).disabled).toBe(true);
@@ -151,7 +153,7 @@ it('installs, checks and creates a Hermes profile rooted at the vault, then hand
 
 it('keeps the profile id once edited, and rejects an id Hermes would refuse', async () => {
   const { profiles } = fakeProfiles(['ready']);
-  const { button, input, status } = open(profiles);
+  const { button, input, status } = open(profiles, 'this-computer');
   await vi.waitFor(() => expect(status()).toBe(t('chat.bots.setup.ready')));
 
   type(input(t('chat.bots.setup.profile')), 'Not Valid!');
@@ -165,7 +167,7 @@ it('keeps the profile id once edited, and rejects an id Hermes would refuse', as
 
 it('stays open with Hermes\'s error and no Bot when the profile cannot be created', async () => {
   const { profiles } = fakeProfiles(['ready'], new Error('Profile already exists: obssistant'));
-  const { modal, projects, onCreated, button, status } = open(profiles);
+  const { modal, projects, onCreated, button, status } = open(profiles, 'this-computer');
   await vi.waitFor(() => expect(status()).toBe(t('chat.bots.setup.ready')));
 
   button(t('chat.bots.setup.create')).click();
@@ -203,6 +205,34 @@ it('offers the server first, sets one up that is not ready, and opens the bot fo
   expect(onCreated.mock.calls[0][0].bot.profile).toEqual({ providerId: 'hermes', name: 'default@vps' });
   // A bot that can't see any notes is the one thing a new server's owner has to fix next.
   expect(Notice).toHaveBeenCalledWith(t('chat.bots.setup.serverFolderEmpty', { path: '~/notes' }), 0);
+});
+
+const listing = (profile: string) => ({ avatarRevision: null, description: '', hidden: false, pinned: false, profile, title: '' });
+
+it('leaves Hermes on this computer alone until it is chosen, then brings in all its bots', async () => {
+  const { profiles } = fakeProfiles(['ready']);
+  profiles.listProfiles = async () => [listing('writer'), listing('default')];
+  const { onCreated, projects, button, status } = open(profiles);
+  await vi.waitFor(() => expect(status()).toBe(t('chat.bots.setup.serverDesc')));
+  expect(profiles.checkInstallation).not.toHaveBeenCalled();
+  expect(projects.created).toEqual([]);
+
+  button(t('chat.bots.setup.useThisComputer')).click();
+  await vi.waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+  expect(profiles.connectThisComputer).toHaveBeenCalledOnce();
+  expect(projects.created.map(({ bot }) => bot?.profile?.name)).toEqual(['writer', 'default']);
+  expect(onCreated.mock.calls[0][0].bot.profile.name).toBe('default');
+});
+
+it('brings in every bot on the server, and none from this computer', async () => {
+  const { profiles } = fakeProfiles([]);
+  profiles.listProfiles = async () => ['default', 'local-only', 'default@vps', 'writer@vps', 'coach@vps'].map(listing);
+  const { onCreated, projects, button, input } = open(profiles, 'server');
+  await vi.waitFor(() => expect(input(t('chat.bots.setup.serverAddress'))).not.toBeNull());
+  type(input(t('chat.bots.setup.serverAddress')), 'root@vps');
+  button(t('chat.bots.setup.connect')).click();
+  await vi.waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+  expect(projects.created.map(({ bot }) => bot?.profile?.name)).toEqual(['default@vps', 'writer@vps', 'coach@vps']);
 });
 
 it('creates a bot on a connected server when Hermes is not installed here', async () => {

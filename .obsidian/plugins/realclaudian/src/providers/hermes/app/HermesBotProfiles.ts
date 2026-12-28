@@ -139,6 +139,22 @@ export class HermesBotProfiles implements ProviderBotProfiles {
     return { folder: remote.cwd, isFolderEmpty: !firstEntry, name: remote.name };
   }
 
+  async connectThisComputer(): Promise<void> {
+    await this.#connect('default');
+  }
+
+  async disconnect(machine: string, fallback: string | null): Promise<void> {
+    await this.host.applyProviderRuntimeSettings([HERMES_PROVIDER_ID], (settings) => {
+      const { profile, remotes } = getHermesProviderSettings(settings);
+      const connected = profile.includes('@') ? profile.slice(profile.lastIndexOf('@') + 1) : '';
+      updateHermesProviderSettings(settings, {
+        remotes: remotes.split('\n').filter(line => !machine || parseHermesRemotes(line)[0]?.name !== machine).join('\n'),
+        ...(connected === machine ? { profile: fallback ?? '' } : {}),
+      });
+    });
+    this.host.notifyProviderChatOptionsChanged(HERMES_PROVIDER_ID);
+  }
+
   serverSetupCommand(ssh: string, folder: string): string {
     return buildServerSetupCommand(ssh.trim(), requireServerFolder(folder));
   }

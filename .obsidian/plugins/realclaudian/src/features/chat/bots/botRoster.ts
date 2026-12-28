@@ -1,14 +1,14 @@
 import { Notice } from 'obsidian';
 
 import { noteBotAvatarsChanged, profileBotAvatarPath } from '@/core/bots/botAvatarImage';
-import { isProfileBot, type ProfileBotRecord } from '@/core/bots/botChat';
+import { botMachine, findProfileBot, isChatOnlyBot, isProfileBot, type ProfileBotRecord } from '@/core/bots/botChat';
 import type { BotProfileListing, ProviderBotChats } from '@/core/providers/bots/ProviderBotProfiles';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { t } from '@/i18n/i18n';
 import { confirm } from '@/shared/modals/ConfirmModal';
 
-import { getBotChats, getBotProfiles } from './botProfiles';
+import { getBotChats, getBotProfiles, resolveBotProfileProvider } from './botProfiles';
 
 /** What Hermes Desktop's roster actions need: the Bots, their sessions, and the provider that hosts their profiles. */
 export type BotRosterHost = Pick<
@@ -25,6 +25,8 @@ export function profileBotNotePath(profile: string): string {
  * Gives every profile the provider can reach (here and on the user's other machines) a Bot, so no agent is hidden
  * unless the provider hides it. A new Bot takes its name, description, pin and hidden flag from the provider's roster;
  * after that they are the vault's. Every Bot's picture follows the provider's. Returns how many Bots were added.
+ * This computer's profiles are left out until the user chooses it (`addThisComputer`): from then on the vault has a Bot
+ * from here, and new ones join it.
  */
 export async function syncProfileBots(host: BotRosterHost): Promise<number> {
   let added = 0;
@@ -42,9 +44,12 @@ export async function syncProfileBots(host: BotRosterHost): Promise<number> {
 export async function syncProviderBots(
   host: Pick<BotRosterHost, 'app' | 'projects' | 'providerHost'>,
   providerId: string,
+  { addThisComputer = false } = {},
 ): Promise<number> {
   const profiles = await getBotChats(host.providerHost, providerId);
-  const listings = await profiles.listProfiles?.() ?? [];
+  const usesThisComputer = addThisComputer || !ProviderWorkspaceRegistry.getBotProfileProviderIds().includes(providerId)
+    || hasBotsFrom(host.projects, '');
+  const listings = (await profiles.listProfiles?.() ?? []).filter(({ profile }) => usesThisComputer || profile.includes('@'));
   const adapter = host.app.vault.adapter;
   let avatarsChanged = false;
   for (const listing of listings) {
@@ -104,10 +109,38 @@ async function syncAvatar(
   return true;
 }
 
+/** Whether the vault has a Bot that lives on this machine: a server's name, or '' for this computer. */
+export function hasBotsFrom(projects: Pick<BotRosterHost['projects'], 'list'>, machine: string): boolean {
+  return botsFrom(projects, machine).length > 0;
+}
+
+/** The vault's Bots on one machine, chat-only ones aside. */
+export function botsFrom(projects: Pick<BotRosterHost['projects'], 'list'>, machine: string): ProfileBotRecord[] {
+  return projects.list().filter(isProfileBot).filter(bot => !isChatOnlyBot(bot) && botMachine(bot) === machine);
+}
+
+/** Stops using a server, or this computer (''): its Bots and their views leave the vault. Hermes keeps everything. */
+export async function disconnectMachine(host: BotRosterHost, machine: string): Promise<void> {
+  const provider = await resolveBotProfileProvider(host.providerHost);
+  if (!provider) throw new Error(t('chat.bots.profile.unavailable'));
+  const bots = botsFrom(host.projects, machine);
+  const ids = new Set(bots.map(bot => bot.id));
+  await removeBots(host, bots, host.getConversationList().filter(({ projectId }) => !!projectId && ids.has(projectId)));
+  const next = findProfileBot(host.projects);
+  await provider.profiles.disconnect(machine, next && !isChatOnlyBot(next) ? next.bot.profile.name : null);
+}
+
 /** Takes a chat-only provider's Bots out of the vault, with their views. The bots and their chats stay in its app. */
 export async function removeProviderBots(host: BotRosterHost, providerId: string): Promise<void> {
   const bots = host.projects.list().filter(isProfileBot).filter(bot => bot.bot.profile.providerId === providerId);
-  const views = host.getConversationList().filter(conversation => conversation.providerId === providerId);
+  await removeBots(host, bots, host.getConversationList().filter(conversation => conversation.providerId === providerId));
+}
+
+async function removeBots(
+  host: BotRosterHost,
+  bots: readonly ProfileBotRecord[],
+  views: ReturnType<BotRosterHost['getConversationList']>,
+): Promise<void> {
   for (const bot of bots) {
     if (views.some(view => view.projectId === bot.id && host.conversationLifecycle.isRunning(view.id))) {
       throw new Error(t('chat.bots.delete.running', { name: bot.name }));

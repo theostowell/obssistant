@@ -223,6 +223,18 @@ it('gives every reachable profile a Bot with Hermes\' look, and copies pictures 
   expect(profiles.readAvatar).toHaveBeenCalledTimes(2);
 });
 
+it('adds no Bot from this computer to a vault that has none from here', async () => {
+  const { host } = await setup();
+  for (const bot of host.projects.list().filter(isProfileBot)) await host.projects.delete(bot.id);
+  const row = { title: '', description: '', hidden: false, pinned: false, avatarRevision: null };
+  Object.assign(host.app.vault, { adapter: { exists: async () => false } });
+  Object.assign(ProviderWorkspaceRegistry.getServices('hermes')!.botProfiles!, {
+    listProfiles: async () => [{ ...row, profile: 'default' }, { ...row, profile: 'default@vps' }],
+  });
+  await syncProfileBots(host);
+  expect(host.projects.list().filter(isProfileBot).map(bot => bot.bot.profile.name)).toEqual(['default@vps']);
+});
+
 it('still adds one provider\'s Bots when another\'s cannot be read', async () => {
   const { host } = await setup();
   const listing = { profile: 'agent-1', title: 'Personal', description: '', hidden: false, pinned: false, avatarRevision: null };

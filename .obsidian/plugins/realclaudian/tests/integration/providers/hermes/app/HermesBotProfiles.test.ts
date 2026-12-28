@@ -406,6 +406,22 @@ it('copies a profile under the first free "-n" name, and deletes one, reconnecti
   await expect(profiles.deleteProfile('default', null)).rejects.toThrow('default profile cannot be deleted');
 });
 
+it('stops using a server or this computer, moving Hermes to the bot that is left', async () => {
+  const profiles = new HermesBotProfiles(fixture.host);
+  await fixture.host.mutateSettings((settings) => {
+    updateHermesProviderSettings(settings, { profile: 'default', remotes: '# mine\nvps root@vps /root/vault\nlab me@lab /srv' });
+  });
+  const read = () => getHermesProviderSettings(fixture.host.settings);
+
+  await profiles.disconnect('', 'default@vps');
+  expect(read()).toMatchObject({ profile: 'default@vps', remotes: '# mine\nvps root@vps /root/vault\nlab me@lab /srv' });
+  await profiles.disconnect('lab', 'default@vps');
+  expect(read()).toMatchObject({ profile: 'default@vps', remotes: '# mine\nvps root@vps /root/vault' });
+  await profiles.disconnect('vps', null);
+  expect(read()).toMatchObject({ profile: '', remotes: '# mine' });
+  expect(await calls()).toEqual([]);
+});
+
 it('creates, copies and deletes bots on a server, with no Hermes on this machine', async () => {
   await installFakeHermes();
   // A fake `ssh` that runs the command it is given here, where the fake `hermes` stands for the server's.
