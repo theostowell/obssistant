@@ -1,4 +1,5 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
+import { withModelProfile } from '@/core/providers/models/modelScope';
 import { JSONRPCErrorResponse } from '@/core/rpc/JSONRPCTransport';
 import type { ACPSessionNotification } from '@/providers/acp';
 import { isHermesSessionMissing, readHermesErrorDetail } from '@/providers/hermes/execution/hermesErrors';
@@ -160,5 +161,50 @@ describe('Hermes provider', () => {
       ['assistant', 'Earlier reply'],
       ['user', 'Later'],
     ]);
+  });
+
+  it('scopes model options and reasoning levels to each Bot profile without falling back to the connected profile', () => {
+    const settings: Record<string, unknown> = { providerConfigs: {} };
+    const hostKey = getInstallationKey();
+    updateHermesProviderSettings(settings, {
+      profile: 'first',
+      catalogsByHost: {
+        [hostKey]: {
+          defaultModelId: 'openai:gpt-5.5',
+          models: [{ displayName: 'OpenAI · gpt-5.5', rawId: 'openai:gpt-5.5', reasoningEfforts: [{ label: 'Low', value: 'low' }] }],
+          refreshedAt: 1,
+        },
+      },
+      profileCatalogsByHost: {
+        [hostKey]: {
+          helper: {
+            defaultModelId: 'anthropic:claude-haiku-5-5',
+            models: [{
+              displayName: 'Anthropic · claude-haiku-5-5',
+              rawId: 'anthropic:claude-haiku-5-5',
+              reasoningEfforts: [{ label: 'High', value: 'high' }],
+            }],
+            refreshedAt: 1,
+          },
+        },
+      },
+      visibleModels: ['openai:gpt-5.5'],
+    });
+
+    // Connected profile keeps its own catalog and explicit selection.
+    expect(hermesModelPolicy.getModelOptions(withModelProfile(settings, 'first')).map(o => o.value))
+      .toEqual(['hermes/openai:gpt-5.5']);
+    // Second Bot sees its own profile's models and reasoning levels, unaffected by connected visibleModels.
+    const helperSettings = withModelProfile(settings, 'helper');
+    expect(hermesModelPolicy.getModelOptions(helperSettings).map(o => o.value))
+      .toEqual(['hermes/anthropic:claude-haiku-5-5']);
+    expect(hermesModelPolicy.getDefaultModel?.(helperSettings)).toBe('hermes/anthropic:claude-haiku-5-5');
+    expect(hermesModelPolicy.getReasoningOptions('hermes/anthropic:claude-haiku-5-5', helperSettings).map(o => o.value))
+      .toEqual(['high']);
+    // An undiscovered Bot profile returns empty rather than showing the connected profile's wrong models.
+    expect(hermesModelPolicy.getModelOptions(withModelProfile(settings, 'unknown'))).toEqual([]);
+    // Preferred reasoning for a second Bot's model survives config decoding.
+    hermesModelPolicy.applyReasoningSelection?.('hermes/anthropic:claude-haiku-5-5', 'high', helperSettings);
+    expect(hermesModelPolicy.getDefaultReasoningValue('hermes/anthropic:claude-haiku-5-5', helperSettings)).toBe('high');
   });
 });

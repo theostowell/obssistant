@@ -9,6 +9,8 @@ export interface ChatSettings {
   reasoning: string | null;
   permissionMode: string;
   serviceTier: string;
+  /** Nobody picked `model`: it only shows the Bot profile's own model, which turns leave in charge. */
+  followsBotModel?: boolean;
 }
 
 export function getChatSettingsSnapshot<T extends Record<string, unknown>>(

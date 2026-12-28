@@ -1,7 +1,7 @@
 {
   "id": "obssistant",
   "name": "Obssistant",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "minAppVersion": "1.13.0",
   "description": "Bots with a soul, a memory and one ongoing chat, living in your vault. A fork of Claudian that runs Claude Code, Codex and other agents with your vault as their working directory.",
   "author": "Theo Stowell (fork of Claudian by Yishen Tu)",

@@ -60,6 +60,7 @@ export class ModelSelector {
         this.updateDisplay();
         this.renderOptions();
         for (const refresh of this.partRefreshers) refresh();
+        this.callbacks.onOpen?.();
       },
     });
     this.menu.menuEl.addClass('claudian-model-popover');

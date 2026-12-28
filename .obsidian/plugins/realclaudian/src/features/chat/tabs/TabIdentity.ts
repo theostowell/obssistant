@@ -8,6 +8,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, Conversation } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { scopeSettingsToSessionBot } from '@/features/chat/sessions/sessionSettings';
 import type { TabLifecycleState } from '@/features/chat/tabs/ChatTab';
 
 /**
@@ -101,12 +102,14 @@ function resolveBlankTabFallback(
  * changes; null for bound tabs or when the current selection stands.
  */
 export function resolveBlankTabReselection(
-  tab: Readonly<Pick<TabIdentity, 'conversationId' | 'providerId' | 'draftModel'>>,
+  tab: Parameters<typeof scopeSettingsToSessionBot>[0],
   plugin: ChatFeatureHost,
 ): BlankTabSelection | null {
   if (tab.conversationId !== null) return null;
 
-  const settingsSnapshot = plugin.settings as unknown as Record<string, unknown>;
+  const settingsSnapshot: Record<string, unknown> = tab.providerId
+    ? scopeSettingsToSessionBot(tab, plugin, tab.providerId, plugin.settings)
+    : plugin.settings;
   const enabledProviderIds = ProviderRegistry.getEnabledProviderIds(settingsSnapshot);
   let providerId = tab.providerId;
   let draftModel = tab.draftModel;

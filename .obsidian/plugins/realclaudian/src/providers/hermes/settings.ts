@@ -39,16 +39,23 @@ export function projectHermesModelSettings(settings: Record<string, unknown>): R
     defaultModelId: catalog.defaultModelId && isSelected(catalog.defaultModelId) ? catalog.defaultModelId : null,
     models: catalog.models.filter(model => isSelected(model.rawId)),
   }]));
-  const selected = new Set(Object.values(selectedModelsByHost).flatMap(catalog => catalog.models.map(model => model.rawId)));
+  const selected = new Set([
+    ...Object.values(selectedModelsByHost).flatMap(catalog => catalog.models.map(model => model.rawId)),
+    ...Object.values(current.profileCatalogsByHost).flatMap(profiles =>
+      Object.values(profiles).flatMap(catalog => catalog.models.map(model => model.rawId))),
+  ]);
   for (const rawId of current.visibleModels ?? []) selected.add(rawId);
   const config: Record<string, unknown> = {
     ...getProviderConfig(settings, HERMES_PROVIDER_ID),
     preferredReasoningByModel: selectModelMetadata(current.preferredReasoningByModel, selected),
+    profileModelsByHost: current.profileCatalogsByHost,
     selectedModelsByHost,
     visibleModels: current.visibleModels,
   };
   delete config.catalogsByHost;
+  delete config.profileCatalogsByHost;
   delete config.currentCatalog;
+  delete config.currentProfileCatalogs;
   // Nicknames from earlier versions, which nothing shows any more.
   delete config.modelAliases;
   return config;

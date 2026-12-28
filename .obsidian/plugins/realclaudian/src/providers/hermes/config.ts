@@ -26,6 +26,8 @@ export interface PersistedHermesProviderSettings {
   preferredReasoningByModel: Record<string, string>;
   /** Hermes profile (`hermes -p <profile>`); empty means Hermes' active profile. */
   profile: string;
+  /** Per-profile model catalogs on each host (`hostKey -> profile -> snapshot`). */
+  profileCatalogsByHost: Record<string, Record<string, HermesCatalogSnapshot>>;
   /** Machines whose Hermes bots the vault can add: `<name> <ssh destination> <working folder>` per line. */
   remotes: string;
   visibleModels: string[] | null;
@@ -33,6 +35,7 @@ export interface PersistedHermesProviderSettings {
 
 export interface HermesProviderSettings extends PersistedHermesProviderSettings {
   currentCatalog: HermesCatalogSnapshot | null;
+  currentProfileCatalogs: Record<string, HermesCatalogSnapshot>;
 }
 
 /** Hermes needs its own install, so like the other non-Claude providers it starts disabled; every reported model is shown. */
@@ -45,6 +48,7 @@ export const DEFAULT_HERMES_PROVIDER_SETTINGS: Readonly<PersistedHermesProviderS
   environmentVariables: '',
   preferredReasoningByModel: {},
   profile: '',
+  profileCatalogsByHost: {},
   remotes: '',
   visibleModels: null,
 });
@@ -75,20 +79,25 @@ export function decodeHermesConfig(
   config: Readonly<Record<string, unknown>>,
   selection: Pick<ProviderSelectionInputs, 'referencedModelIds'>,
 ): HermesProviderSettings {
+  const hostKey = getInstallationKey();
   const catalogsByHost = normalizeCatalogsByHost(config.catalogsByHost ?? config.selectedModelsByHost);
-  const currentCatalog = catalogsByHost[getInstallationKey()] ?? null;
+  const profileCatalogsByHost = normalizeProfileCatalogsByHost(config.profileCatalogsByHost ?? config.profileModelsByHost);
+  const currentCatalog = catalogsByHost[hostKey] ?? null;
+  const currentProfileCatalogs = profileCatalogsByHost[hostKey] ?? {};
   const visibleModels = normalizeVisibleModels(config.visibleModels);
-  const allowed = collectAllowedModelIds(currentCatalog, visibleModels, selection);
+  const allowed = collectAllowedModelIds(currentCatalog, currentProfileCatalogs, visibleModels, selection);
   return {
     catalogsByHost,
     cliPath: readTrimmedString(config.cliPath),
     cliPathsByHost: normalizeHostnameStringMap(config.cliPathsByHost),
     currentCatalog,
+    currentProfileCatalogs,
     enabled: typeof config.enabled === 'boolean' ? config.enabled : DEFAULT_HERMES_PROVIDER_SETTINGS.enabled,
     environmentHash: readTrimmedString(config.environmentHash),
     environmentVariables: typeof config.environmentVariables === 'string' ? config.environmentVariables : '',
     preferredReasoningByModel: normalizeModelStringMap(config.preferredReasoningByModel, allowed),
     profile: normalizeHermesProfile(config.profile),
+    profileCatalogsByHost,
     remotes: typeof config.remotes === 'string' ? config.remotes : '',
     visibleModels,
   };
@@ -118,11 +127,15 @@ export function updateHermesConfig(
   const catalogsByHost = updates.catalogsByHost !== undefined
     ? normalizeCatalogsByHost(updates.catalogsByHost)
     : { ...current.catalogsByHost };
+  const profileCatalogsByHost = updates.profileCatalogsByHost !== undefined
+    ? normalizeProfileCatalogsByHost(updates.profileCatalogsByHost)
+    : { ...current.profileCatalogsByHost };
   const currentCatalog = catalogsByHost[hostKey] ?? null;
+  const currentProfileCatalogs = profileCatalogsByHost[hostKey] ?? {};
   const visibleModels = updates.visibleModels !== undefined
     ? normalizeVisibleModels(updates.visibleModels)
     : current.visibleModels;
-  const allowed = collectAllowedModelIds(currentCatalog, visibleModels, selection);
+  const allowed = collectAllowedModelIds(currentCatalog, currentProfileCatalogs, visibleModels, selection);
   const next: PersistedHermesProviderSettings = {
     catalogsByHost,
     cliPath,
@@ -137,11 +150,12 @@ export function updateHermesConfig(
       allowed,
     ),
     profile: updates.profile !== undefined ? normalizeHermesProfile(updates.profile) : current.profile,
+    profileCatalogsByHost,
     remotes: updates.remotes ?? current.remotes,
     visibleModels,
   };
   replaceProviderConfig(config, next as unknown as Record<string, unknown>);
-  return { ...next, currentCatalog };
+  return { ...next, currentCatalog, currentProfileCatalogs };
 }
 
 export function normalizeHermesCatalogSnapshot(value: unknown): HermesCatalogSnapshot | null {
@@ -168,6 +182,37 @@ function normalizeCatalogsByHost(value: unknown): Record<string, HermesCatalogSn
   return catalogs;
 }
 
+function normalizeProfileCatalogsByHost(value: unknown): Record<string, Record<string, HermesCatalogSnapshot>> {
+  if (!isRecord(value)) return {};
+  const byHost: Record<string, Record<string, HermesCatalogSnapshot>> = {};
+  for (const [hostKey, profiles] of Object.entries(value)) {
+    const key = hostKey.trim();
+    if (!key || !isRecord(profiles)) continue;
+    const normalizedProfiles: Record<string, HermesCatalogSnapshot> = {};
+    for (const [profile, snapshot] of Object.entries(profiles)) {
+      const profileKey = normalizeHermesProfile(profile);
+      const normalized = normalizeHermesCatalogSnapshot(snapshot);
+      if (profileKey && normalized) {
+        Object.defineProperty(normalizedProfiles, profileKey, {
+          value: normalized,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+    if (Object.keys(normalizedProfiles).length > 0) {
+      Object.defineProperty(byHost, key, {
+        value: normalizedProfiles,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return byHost;
+}
+
 function normalizeVisibleModels(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   const ids: string[] = [];
@@ -180,10 +225,14 @@ function normalizeVisibleModels(value: unknown): string[] | null {
 
 function collectAllowedModelIds(
   catalog: HermesCatalogSnapshot | null,
+  profileCatalogs: Readonly<Record<string, HermesCatalogSnapshot>>,
   visibleModels: readonly string[] | null,
   selection: Pick<ProviderSelectionInputs, 'referencedModelIds'>,
 ): Set<string> | null {
-  const catalogModels = catalog?.models ?? [];
+  const catalogModels = [
+    ...(catalog?.models ?? []),
+    ...Object.values(profileCatalogs).flatMap(entry => entry.models),
+  ];
   // Without a catalog, keep stored metadata until discovery can judge it.
   if (catalogModels.length === 0) return null;
   const allowed = new Set(catalogModels.map(model => model.rawId));

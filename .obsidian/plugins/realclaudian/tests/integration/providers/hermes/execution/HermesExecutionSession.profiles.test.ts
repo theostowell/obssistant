@@ -9,6 +9,7 @@ import type { ProfileBotRecord } from '@/core/bots/botChat';
 import type {
   ProviderExecutionEvent, ProviderExecutionRequest, ProviderExecutionSession, ProviderSessionConfig,
 } from '@/core/execution';
+import { withModelProfile } from '@/core/providers/models/modelScope';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
@@ -17,8 +18,10 @@ import { createConversationExecutionBinding } from '@/features/chat/sessions/ses
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { HermesProbe } from '@/providers/hermes/app/HermesProbe';
 import { HermesExecutionBackend } from '@/providers/hermes/execution/HermesExecutionBackend';
+import { hermesModelPolicy } from '@/providers/hermes/HermesModelPolicy';
 import { HermesConversationHistoryService } from '@/providers/hermes/history/HermesConversationHistoryService';
 import { hermesProviderRegistration } from '@/providers/hermes/registration';
+import { HermesModelCatalog } from '@/providers/hermes/runtime/HermesModelCatalog';
 import { updateHermesProviderSettings } from '@/providers/hermes/settings';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
@@ -214,4 +217,65 @@ it('deletes the session an auxiliary request made once it is done, and keeps a c
   expect(outcome(chat.events)).toBe('turn_completed');
   await Promise.all(sessions.splice(0).map(session => session.dispose()));
   expect(deleted).toEqual([sessionId]);
+});
+
+it('discovers and merges each Bot profile\'s models into its own catalog without overwriting the connected profile', async () => {
+  const { host } = await createProviderHostFixture({
+    overrides: { getResolvedProviderCliPath: async () => 'hermes' },
+    settings: { providerConfigs: { hermes: { enabled: true } } },
+  });
+  updateHermesProviderSettings(host.settings, { profile: 'first' });
+  const profiles = new HermesProfiles();
+  profiles.add('first', ['openai:gpt-5.5', 'openai:gpt-5.5-mini']);
+  profiles.add('helper', ['anthropic:claude-haiku-5-5', 'anthropic:claude-sonnet-5-5']);
+  vi.mocked(spawn).mockImplementation((_command, args) => {
+    const peer = new HermesNativeProcess(args ?? [], profiles, 'first');
+    spawned.push(peer);
+    return peer.child;
+  });
+
+  const runtimeHost = host.getRuntimeHost('hermes');
+  const probe = new HermesProbe(runtimeHost);
+  const catalog = new HermesModelCatalog(runtimeHost, probe);
+  onTestFinished(async () => {
+    catalog.dispose();
+    await probe.dispose();
+  });
+
+  const connectedResult = await catalog.refreshProfile('first');
+  expect(connectedResult.changed).toBe(true);
+  expect(hermesModelPolicy.getModelOptions(withModelProfile(host.settings, 'first')).map(o => o.value))
+    .toEqual(['hermes/openai:gpt-5.5', 'hermes/openai:gpt-5.5-mini']);
+
+  const helperResult = await catalog.refreshProfile('helper');
+  expect(helperResult.changed).toBe(true);
+  // Connected profile catalog stays intact.
+  expect(hermesModelPolicy.getModelOptions(host.settings).map(o => o.value))
+    .toEqual(['hermes/openai:gpt-5.5', 'hermes/openai:gpt-5.5-mini']);
+  // Helper Bot gets its own profile's models.
+  expect(hermesModelPolicy.getModelOptions(withModelProfile(host.settings, 'helper')).map(o => o.value))
+    .toEqual(['hermes/anthropic:claude-haiku-5-5', 'hermes/anthropic:claude-sonnet-5-5']);
+  expect(spawned.map(peer => peer.profile)).toEqual(['first', 'helper']);
+
+  // Live session for helper updates only helper's catalog.
+  const backend = new HermesExecutionBackend(runtimeHost, { modelSink: catalog });
+  const session = backend.createSession({
+    interactionPort: { askUserQuestion: vi.fn(), dismissInteraction: vi.fn(), requestApproval: vi.fn() },
+    lifecycle: 'persistent',
+    nativePersistence: 'enabled',
+    resumeSeed: { providerState: { profile: 'helper' } },
+    workingDirectory: host.workingDirectory!,
+  });
+  sessions.push(session);
+  profiles.add('helper', ['anthropic:claude-opus-5-5']);
+  const events = session.execute(request('anthropic:claude-opus-5-5')).events;
+  const collected: ProviderExecutionEvent[] = [];
+  for await (const event of events) collected.push(event);
+  expect(outcome(collected)).toBe('turn_completed');
+  await vi.waitFor(() => {
+    expect(hermesModelPolicy.getModelOptions(withModelProfile(host.settings, 'helper')).map(o => o.value))
+      .toEqual(['hermes/anthropic:claude-opus-5-5']);
+  });
+  expect(hermesModelPolicy.getModelOptions(host.settings).map(o => o.value))
+    .toEqual(['hermes/openai:gpt-5.5', 'hermes/openai:gpt-5.5-mini']);
 });

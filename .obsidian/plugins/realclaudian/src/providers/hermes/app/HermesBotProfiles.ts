@@ -105,7 +105,10 @@ export class HermesBotProfiles implements ProviderBotProfiles {
   /** One Bot Chat resolution per profile at a time, so a double click never mints two. */
   private readonly botChats = new Map<string, Promise<string>>();
 
-  constructor(private readonly host: ProviderHost) {}
+  constructor(
+    private readonly host: ProviderHost,
+    private readonly onModelChanged?: (profile: string) => void,
+  ) {}
 
   async checkInstallation(): Promise<BotProfileInstallation> {
     const command = await this.host.getResolvedProviderCliPath(HERMES_PROVIDER_ID);
@@ -257,6 +260,7 @@ export class HermesBotProfiles implements ProviderBotProfiles {
 
   async setModel(profile: string, provider: string, model: string): Promise<void> {
     await this.#bridge(profile, { op: 'set-model', provider, model });
+    this.onModelChanged?.(profile);
   }
 
   async readSettings(profile: string): Promise<BotProfileSettings> {

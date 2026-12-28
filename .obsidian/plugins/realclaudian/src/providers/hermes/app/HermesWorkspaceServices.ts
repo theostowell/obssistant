@@ -46,7 +46,9 @@ export async function createHermesWorkspaceServices(plugin: ProviderHost): Promi
     },
   });
 
-  const botProfiles = new HermesBotProfiles(plugin);
+  const botProfiles = new HermesBotProfiles(plugin, profile => {
+    void modelCatalogOwner.refreshProfile(profile, { force: true }).catch(() => undefined);
+  });
   return {
     botProfiles,
     cliResolver: new HermesCLIResolver(),

@@ -46,7 +46,7 @@ The four items above are done. The next ones come from "Later".
 
 - [ ] Test the Bot Chat, session syncing, status, model picker, several bots and the new settings live in Obsidian. All of it is covered by automated tests, but none of it has been tried in the app yet.
 - [ ] Try a real chat with a VPS bot in Obsidian. Then move the local `obssistant` bot to the VPS, set the default profile to a VPS bot, and only then uninstall Hermes from the Mac.
-- [ ] A chat's model menu lists the main (connected) profile's models. For a second bot whose profile uses other providers, set its model from the bot's "Model…" dialog.
+- [x] A chat's model menu lists the main (connected) profile's models. For a second bot whose profile uses other providers, set its model from the bot's "Model…" dialog. (Fixed: each bot's in-chat model selector now discovers and switches its own profile's models.)
 - [x] Fix [[Bugs/Title generation leaves a visible session]]: every new chat's title request is saved as its own visible Hermes session.
 - [x] Fix [[Bugs/Compaction summary shows at the top of the Bot Chat]]: Hermes' compaction summary and the reply to it show in the chat as a real exchange.
 - [x] Fix [[Bugs/Messages from desktop don't auto stream]]: a turn taken in Hermes Desktop didn't show in the open chat.
