@@ -35,6 +35,8 @@ export type ProviderModelSelectionChange =
 export interface ProviderModelCatalog {
   getSnapshot(): ProviderModelCatalogSnapshot;
   refresh(options?: { force?: boolean }): Promise<ProviderModelCatalogRefreshResult>;
+  /** Discovers models for one provider profile (such as a Bot's Hermes profile). */
+  refreshProfile?(profile: string, options?: { force?: boolean }): Promise<ProviderModelCatalogRefreshResult>;
   markStale(): void;
   changeSelection(change: ProviderModelSelectionChange): Promise<void>;
   setAlias(modelId: string, alias: string): Promise<void>;

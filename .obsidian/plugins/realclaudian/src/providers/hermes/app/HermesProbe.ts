@@ -30,7 +30,7 @@ export interface HermesMetadata {
  */
 export class HermesProbe {
   private disposeFlight: Promise<void> | null = null;
-  private metadataFlight: Promise<HermesMetadata> | null = null;
+  private readonly metadataFlights = new Map<string, Promise<HermesMetadata>>();
   private readonly probes = new OwnedProbeRegistry<HermesConnection>({
     abortMessage: ABORT_MESSAGE,
     dispose: native => native.shutdown(),
@@ -73,18 +73,28 @@ export class HermesProbe {
     });
   }
 
+  /** Models from a session that is never prompted; returns as soon as `session/new` answers without waiting for commands. */
+  loadModels(signal?: AbortSignal, profile?: string): Promise<Pick<HermesMetadata, 'currentModelId' | 'models'>> {
+    return this.#run(this.host.workingDirectory ?? process.cwd(), signal, profile?.trim() || undefined, async native => {
+      const response = await native.newSession({ cwd: native.targetCwd, mcpServers: [] });
+      return readHermesSessionModels(response.configOptions);
+    });
+  }
+
   /**
    * Commands and models from a session that is never prompted. Hermes lists only sessions with messages, so discovery
-   * leaves no visible conversation behind. Concurrent callers share one probe.
+   * leaves no visible conversation behind. Concurrent callers for the same profile share one probe.
    */
-  loadMetadata(signal?: AbortSignal): Promise<HermesMetadata> {
-    if (!this.metadataFlight) {
-      const flight = this.#run(this.host.workingDirectory ?? process.cwd(), undefined, undefined, native => this.#readMetadata(native));
-      this.metadataFlight = flight;
-      const clear = () => { if (this.metadataFlight === flight) this.metadataFlight = null; };
+  loadMetadata(signal?: AbortSignal, profile?: string): Promise<HermesMetadata> {
+    const key = profile?.trim() || '';
+    let flight = this.metadataFlights.get(key);
+    if (!flight) {
+      flight = this.#run(this.host.workingDirectory ?? process.cwd(), undefined, key || undefined, native => this.#readMetadata(native));
+      this.metadataFlights.set(key, flight);
+      const clear = () => { if (this.metadataFlights.get(key) === flight) this.metadataFlights.delete(key); };
       flight.then(clear, clear);
     }
-    return raceAbort(this.metadataFlight, signal);
+    return raceAbort(flight, signal);
   }
 
   beginEnvironmentTransition(): void {

@@ -40,7 +40,7 @@ export const hermesProviderRegistration: ProviderModule = {
   setEnabled: (settings, enabled) => updateHermesProviderSettings(settings, { enabled }),
   settingsReconciler: hermesSettingsReconciler,
   settingsStorage: {
-    hostScopedFields: ['cliPathsByHost', 'catalogsByHost', 'selectedModelsByHost'],
+    hostScopedFields: ['cliPathsByHost', 'catalogsByHost', 'selectedModelsByHost', 'profileCatalogsByHost', 'profileModelsByHost'],
     normalizeStored(target, stored) {
       const storedConfig = getProviderConfig(stored, HERMES_PROVIDER_ID);
       updateHermesProviderSettings(target, getHermesProviderSettings(stored));

@@ -1,8 +1,12 @@
+import { isProfileBot } from '@/core/bots/botChat';
 import {
+  findProviderModelOption,
   getProviderSettingsSnapshotWithModel,
   normalizeProviderModelSelection,
   resolveConversationModel,
+  resolveProviderDefaultModel,
 } from '@/core/providers/conversationModel';
+import { withModelProfile } from '@/core/providers/models/modelScope';
 import { resolvePermissionMode } from '@/core/providers/permissionModes';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
@@ -36,6 +40,9 @@ const UNRESOLVED_TAB_UI: ProviderChatUIConfig = {
   applyModelDefaults: () => {},
   normalizeModelVariant: model => model,
 };
+
+/** A session whose draft may belong to a project (a blank tab has no conversation to read it from). */
+type SessionProjectOwner = Readonly<SessionIdentity> & { readonly peekModel?: { readonly conversationController: { readonly project: { readonly projectId: string | undefined } } } | null };
 
 export type SessionSettingsSnapshot = Record<string, unknown> & {
   model: string;
@@ -78,16 +85,42 @@ function readProviderServiceTierIntent(
     : fallback;
 }
 
+/** The active Bot's provider profile name when the tab belongs to a profile Bot of `providerId`. */
+export function getSessionBotProfile(
+  tab: SessionProjectOwner,
+  plugin: ChatFeatureHost,
+  providerId: ProviderId,
+  conversation: ConversationSummary | null = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null,
+): string | undefined {
+  const projectId = conversation?.projectId ?? tab.peekModel?.conversationController.project.projectId;
+  const project = projectId ? plugin.projects?.get(projectId) : null;
+  if (!isProfileBot(project) || project.bot.profile.providerId !== providerId) return undefined;
+  return project.bot.profile.name;
+}
+
+/** `settings` as the session's Bot sees them: model lists and defaults come from the Bot's own profile. */
+export function scopeSettingsToSessionBot<T extends Record<string, unknown>>(
+  tab: SessionProjectOwner,
+  plugin: ChatFeatureHost,
+  providerId: ProviderId,
+  settings: T,
+  conversation?: ConversationSummary | null,
+): T {
+  return withModelProfile(settings, getSessionBotProfile(tab, plugin, providerId, conversation));
+}
+
 export function getSessionSettingsSnapshot(
-  tab: Readonly<SessionIdentity> & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
+  tab: SessionProjectOwner & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
   plugin: ChatFeatureHost,
   conversation: ConversationSummary | null = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null,
 ): SessionSettingsSnapshot & ChatSettings {
   const settings = plugin.getCommittedSettings();
   const providerId = conversation?.providerId ?? tab.providerId;
   if (!providerId) return { ...settings, model: tab.draftModel ?? '', reasoning: null };
-  const snapshot = {
-    ...getChatSettingsSnapshot(settings, providerId, getSessionSelectedModel(tab, plugin, settings, conversation)),
+  const { model, followsBotModel } = resolveSessionModel(tab, plugin, settings, conversation);
+  const snapshot: SessionSettingsSnapshot & ChatSettings & ClaudianSettings = {
+    ...getChatSettingsSnapshot(scopeSettingsToSessionBot(tab, plugin, providerId, settings, conversation), providerId, model),
+    ...(followsBotModel ? { followsBotModel } : {}),
   };
   let selections = tab.providerSelections.get(providerId);
   if (!selections) {
@@ -151,29 +184,44 @@ function reasoningSelectionKey(providerId: string, model: string): string {
 }
 
 export function getSessionSelectedModel(
-  tab: Readonly<SessionIdentity>,
+  tab: SessionProjectOwner,
   plugin: ChatFeatureHost,
   settings: Readonly<ClaudianSettings> = plugin.settings,
   conversation: ConversationSummary | null = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null,
 ): string | null {
+  return resolveSessionModel(tab, plugin, settings, conversation).model;
+}
+
+function resolveSessionModel(
+  tab: SessionProjectOwner,
+  plugin: ChatFeatureHost,
+  settings: Readonly<ClaudianSettings>,
+  conversation: ConversationSummary | null,
+): { model: string | null; followsBotModel: boolean } {
   const providerId = conversation?.providerId ?? tab.providerId;
-  if (!providerId) return tab.draftModel;
+  if (!providerId) return { model: tab.draftModel, followsBotModel: false };
+  const scopedSettings = scopeSettingsToSessionBot(tab, plugin, providerId, settings, conversation);
+  let model: string | null = null;
   if (tab.conversationId === null) {
-    return normalizeProviderModelSelection(providerId, settings, tab.draftModel)
-      ?? tab.draftModel
-      ?? null;
+    model = normalizeProviderModelSelection(providerId, scopedSettings, tab.draftModel) ?? tab.draftModel;
+  } else if (conversation) {
+    model = resolveConversationModel(scopedSettings, providerId, conversation).model;
   }
-
-  if (conversation) {
-    return resolveConversationModel(settings, providerId, conversation).model;
+  // New chats are seeded with the connected profile's model, which another Bot's profile may not offer.
+  if (
+    model && scopedSettings !== settings
+    && !findProviderModelOption(providerId, model, scopedSettings)
+    && findProviderModelOption(providerId, model, settings)
+  ) {
+    const botModel = resolveProviderDefaultModel(providerId, scopedSettings);
+    if (botModel) return { model: botModel, followsBotModel: conversation !== null };
   }
-
-  return null;
+  return { model, followsBotModel: false };
 }
 
 /** `update` must be a pure projection: it applies the same intent to the saved settings and to this session's view. */
 export async function updateSessionProviderSettings(
-  tab: Readonly<SessionIdentity> & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
+  tab: SessionProjectOwner & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
   plugin: ChatFeatureHost,
   update: (settings: SessionSettingsSnapshot) => void,
 ): Promise<SessionSettingsSnapshot | null> {
@@ -187,13 +235,18 @@ export async function updateSessionProviderSettings(
       || tab.conversationId !== conversationId
       || getSessionProviderId(tab, plugin) !== providerId
       || getSessionSelectedModel(tab, plugin) !== model) return;
-    const before = getProviderSettingsSnapshotWithModel(settings, providerId, model);
+    const scope = (snapshotSettings: SessionSettingsSnapshot): SessionSettingsSnapshot =>
+      scopeSettingsToSessionBot(tab, plugin, providerId, snapshotSettings);
+    const before = getProviderSettingsSnapshotWithModel(
+      scopeSettingsToSessionBot(tab, plugin, providerId, settings), providerId, model,
+    );
     before.serviceTier = readProviderServiceTierIntent(settings, providerId, before.serviceTier);
     // The saved preference receives only what this update writes; untouched session selections stay local.
-    const saved = structuredClone(before);
+    // Cloning drops the Bot scope, so it is applied again.
+    const saved = scope(structuredClone(before));
     update(saved);
     ProviderSettingsCoordinator.commitProviderSettingsChange(settings, providerId, before, saved);
-    const selected: SessionSettingsSnapshot = { ...structuredClone(before), ...tab.providerSelections.get(providerId) };
+    const selected: SessionSettingsSnapshot = scope({ ...structuredClone(before), ...tab.providerSelections.get(providerId) });
     update(selected);
     snapshot = selected;
   });

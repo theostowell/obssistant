@@ -13,4 +13,6 @@ export interface ModelPickerCallbacks {
   getEnvironmentVariables?: () => string;
   getUIConfig: () => ProviderChatUIConfig;
   getCapabilities: () => ProviderCapabilities;
+  /** Runs when the model menu opens, allowing on-demand discovery when the list is empty. */
+  onOpen?: () => void;
 }

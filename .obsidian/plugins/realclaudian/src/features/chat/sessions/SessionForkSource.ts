@@ -1,6 +1,5 @@
 import { Notice } from 'obsidian';
 
-import { resolveConversationModel } from '@/core/providers/conversationModel';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import {
@@ -94,9 +93,7 @@ async function resolveForkSource(
     providerId,
     sourceSessionId,
     sourceProviderState: conversation?.providerState,
-    sourceSelectedModel: conversation
-      ? resolveConversationModel(plugin.settings, providerId, conversation).model
-      : getSessionSelectedModel(tab, plugin) ?? undefined,
+    sourceSelectedModel: getSessionSelectedModel(tab, plugin, plugin.settings, conversation) ?? undefined,
     sourceTitle: conversation?.title,
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,

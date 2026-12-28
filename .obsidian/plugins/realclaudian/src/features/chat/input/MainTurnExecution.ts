@@ -421,7 +421,7 @@ export class MainTurnExecution {
     assistant?: ChatMessage,
   ): Promise<ChatTurnSubmission> {
     const { plugin, state } = this.deps;
-    const settings = { ...this.deps.getSettings() };
+    const { followsBotModel, ...settings } = this.deps.getSettings();
     const { systemPrompt, mediaFolder, userName } = plugin.settings;
     const providerId = this.deps.getProviderId();
     const workingDirectory = this.deps.getExecutionCoordinator()?.workingDirectory ?? getChatWorkingDirectory(plugin);
@@ -440,6 +440,7 @@ export class MainTurnExecution {
         ...buildChatExecutionConfiguration(settings, resolveChatSystemInstructions(
           { systemPrompt, mediaFolder, userName }, executionWorkingDirectory, sessionInstructions,
         )),
+        ...(followsBotModel ? { model: undefined } : {}),
         promptSuggestions: true,
       },
     };

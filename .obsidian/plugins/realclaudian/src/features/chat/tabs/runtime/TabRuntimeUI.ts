@@ -3,6 +3,7 @@ import { Notice } from 'obsidian';
 import { isBotRecord } from '@/core/bots/botChat';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import {
+  findProviderModelOption,
   getProviderSettingsSnapshotWithModel,
   normalizeProviderModelSelection,
 } from '@/core/providers/conversationModel';
@@ -11,10 +12,12 @@ import {
   getProviderForModel,
 } from '@/core/providers/modelRouting';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type {
   ProviderChatUIConfig,
   ProviderId,
 } from '@/core/providers/types';
+import type { ClaudianSettings } from '@/core/types';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import { composerPlaceholder } from '@/features/chat/composer/ComposerEditor';
@@ -28,7 +31,7 @@ import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolba
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
 import { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
-import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
+import { getSessionBotProfile, getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, scopeSettingsToSessionBot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import type {
   PublishedTabRuntimeRef,
@@ -107,6 +110,23 @@ function buildComposerDropdown(
   return dropdown;
 }
 
+function ensureTabModelCatalog(
+  core: TabRuntimeCore,
+  plugin: TabRuntimeConstructionContext['plugin'],
+  options?: { force?: boolean },
+): void {
+  const providerId = getSessionProviderId(core, plugin);
+  if (!providerId || !ProviderRegistry.isEnabled(providerId, plugin.settings)) return;
+  const services = ProviderWorkspaceRegistry.getServices(providerId);
+  if (services && !services.modelCatalog?.refreshProfile) return;
+  const profile = getSessionBotProfile(core.session.runtime, plugin, providerId);
+  const scopedSettings = scopeSettingsToSessionBot(core.session.runtime, plugin, providerId, plugin.settings);
+  if (ProviderRegistry.getModelPolicy(providerId).getModelOptions(scopedSettings).length > 0) return;
+  void ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, providerId, 'model-selector')
+    .then(() => ProviderWorkspaceRegistry.getServices(providerId)?.modelCatalog?.refreshProfile?.(profile ?? '', options))
+    .catch(() => undefined);
+}
+
 function buildInputToolbar(
   core: TabRuntimeCore,
   options: TabRuntimeConstructionContext,
@@ -179,6 +199,13 @@ function buildInputToolbar(
     return true;
   };
 
+  const botSettings = (providerId: ProviderId): ClaudianSettings =>
+    scopeSettingsToSessionBot(core.session.runtime, plugin, providerId, plugin.settings);
+  /** The last-used model seeds every new chat, so one only this Bot's profile offers is not remembered there. */
+  const isBotOnlyModel = (providerId: ProviderId, model: string): boolean =>
+    getSessionBotProfile(core.session.runtime, plugin, providerId) !== undefined
+    && findProviderModelOption(providerId, model, plugin.settings) === null;
+
   const toolbarComponents = createInputToolbar(inputToolbar, {
     getUIConfig: () => {
       if (core.conversationId === null) {
@@ -194,6 +221,9 @@ function buildInputToolbar(
       return { ...base, ...sideSettings };
     },
     getEnvironmentVariables: () => plugin.getActiveEnvironmentVariables(),
+    onOpen: () => {
+      ensureTabModelCatalog(core, plugin, { force: true });
+    },
     onModelChange: async (model: string) => {
       const tab = runtimeRef.requirePublished();
       if (!options.isRuntimeLive(tab)) return;
@@ -205,7 +235,7 @@ function buildInputToolbar(
           tab.ui.modelSelector.updateDisplay();
           return;
         }
-        const next = getChatSettingsSnapshot(plugin.settings, sideChat.runtime.providerId, model);
+        const next = getChatSettingsSnapshot(botSettings(sideChat.runtime.providerId), sideChat.runtime.providerId, model);
         applySideSetting({ model: next.model, reasoning: next.reasoning });
         return;
       }
@@ -237,7 +267,7 @@ function buildInputToolbar(
         if (!isSelectionTargetCurrent()) return;
 
         const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
-        const didCommit = await plugin.chatModelSelection.commitIntent(
+        const didCommit = isBotOnlyModel(newProvider, model) || await plugin.chatModelSelection.commitIntent(
           selectionIntent,
           { providerId: newProvider, model },
           isSelectionTargetCurrent,
@@ -249,7 +279,7 @@ function buildInputToolbar(
         options.onDraftModelChanged?.(tab, tab.draftModel);
         await uiConfig.prepareModelMetadata?.(
           model,
-          getProviderSettingsSnapshotWithModel(plugin.settings, newProvider, model),
+          getProviderSettingsSnapshotWithModel(botSettings(newProvider), newProvider, model),
           { plugin: plugin.providerHost },
         );
         if (!isSelectionTargetCurrent()) return;
@@ -275,11 +305,11 @@ function buildInputToolbar(
       const uiConfig: ProviderChatUIConfig = getSessionChatUIConfig(tab, plugin);
       const normalizedModel = normalizeProviderModelSelection(
         boundProvider,
-        plugin.settings,
+        botSettings(boundProvider),
         model,
       ) ?? model;
       const providerSettings = getChatSettingsSnapshot(
-        plugin.settings,
+        botSettings(boundProvider),
         boundProvider,
         normalizedModel,
       ) as SessionSettingsSnapshot;
@@ -300,7 +330,7 @@ function buildInputToolbar(
       if (!isSelectionTargetCurrent()) return;
 
       onUserModified();
-      const didCommit = await plugin.chatModelSelection.commitIntent(
+      const didCommit = isBotOnlyModel(boundProvider, normalizedModel) || await plugin.chatModelSelection.commitIntent(
         selectionIntent,
         { providerId: boundProvider, model: normalizedModel },
         isSelectionTargetCurrent,
@@ -374,6 +404,7 @@ export function buildTabRuntimeUI(
   options.registerCleanup('tab project chip', () => projectChip.destroy());
   const refreshProject = (): void => {
     projectChip.refresh();
+    ensureTabModelCatalog(core, plugin);
     // The side chat shows its own hint while it owns the composer.
     if (runtimeRef.current()?.controllers.sideChatController.destination === 'side') return;
     const project = plugin.projects.get(core.session.runtime.model.conversationController.project.projectId);

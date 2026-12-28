@@ -69,7 +69,7 @@ import type { HermesConnection, HermesQuestion } from './HermesNativeConnection'
 import { openHermesConnection } from './openHermesConnection';
 
 export interface HermesLiveModelSink {
-  mergeLiveModels(models: HermesModel[], defaultModelId: string | null): Promise<unknown>;
+  mergeLiveModels(models: HermesModel[], defaultModelId: string | null, profile?: string): Promise<unknown>;
 }
 
 export interface HermesExecutionSessionOptions {
@@ -368,8 +368,8 @@ export class HermesExecutionSession implements ProviderExecutionSession {
     if (rawModel && rawModel !== readHermesConfigValue(owner.configOptions, HERMES_MODEL_CONFIG_ID)) {
       const { models } = readHermesSessionModels(owner.configOptions);
       const offered = models.length === 0 || models.some(model => model.rawId === rawModel);
-      // The model menu lists the connected profile's models. Another Bot's profile may not offer the one picked
-      // there; it then keeps the model set for it in its own Model dialog.
+      // Until another Bot's models are discovered, its chat still holds the connected profile's seeded model;
+      // the session then keeps its own.
       if (!offered && !this.#isOffProfile()) {
         throw new Error(`Hermes model "${rawModel}" is not available in this session.`);
       }
@@ -378,10 +378,12 @@ export class HermesExecutionSession implements ProviderExecutionSession {
     const reasoning = configuration.reasoning?.trim();
     const levels = readHermesReasoningLevels(owner.configOptions);
     if (reasoning && levels.length > 0) {
-      if (!levels.some(level => level.value === reasoning)) {
+      if (levels.some(level => level.value === reasoning)) {
+        await this.#setConfigOption(owner, active, sessionId, HERMES_REASONING_CONFIG_ID, reasoning);
+      } else if (configuration.model) {
+        // With no model picked, the profile's own model may have changed elsewhere to one without this level.
         throw new Error(`Hermes does not support reasoning effort "${reasoning}".`);
       }
-      await this.#setConfigOption(owner, active, sessionId, HERMES_REASONING_CONFIG_ID, reasoning);
     }
     await this.#setConfigOption(
       owner, active, sessionId, HERMES_EDIT_POLICY_CONFIG_ID, resolveHermesEditPolicy(configuration.permissionMode),
@@ -402,7 +404,7 @@ export class HermesExecutionSession implements ProviderExecutionSession {
     else owner.configOptions = withHermesConfigValue(owner.configOptions, configId, value);
   }
 
-  /** Session responses carry Hermes' full model list, so they also refresh the shared catalog. */
+  /** Session responses carry Hermes' full model list for this Bot's profile, so they refresh that profile's catalog. */
   #adoptConfigOptions(
     owner: NativeOwner,
     configOptions: ACPSessionConfigOption[] | null | undefined,
@@ -410,11 +412,10 @@ export class HermesExecutionSession implements ProviderExecutionSession {
   ): void {
     if (!configOptions?.length) return;
     owner.configOptions = configOptions;
-    // The shared catalog is the connected profile's; another Bot's profile may offer other models.
-    if (!reportModels || this.#isOffProfile()) return;
+    if (!reportModels) return;
     const { currentModelId, models } = readHermesSessionModels(configOptions);
     if (models.length > 0) {
-      void this.options.modelSink?.mergeLiveModels(models, currentModelId).catch(() => undefined);
+      void this.options.modelSink?.mergeLiveModels(models, currentModelId, this.#ownProfile()).catch(() => undefined);
     }
   }
 
