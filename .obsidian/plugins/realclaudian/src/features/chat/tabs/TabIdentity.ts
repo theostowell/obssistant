@@ -8,7 +8,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, Conversation } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
-import { scopeSettingsToSessionBot } from '@/features/chat/sessions/sessionSettings';
+import { getDraftBotProviderId, scopeSettingsToSessionBot } from '@/features/chat/sessions/sessionSettings';
 import type { TabLifecycleState } from '@/features/chat/tabs/ChatTab';
 
 /**
@@ -99,7 +99,8 @@ function resolveBlankTabFallback(
 
 /**
  * The available draft model and provider a blank tab should switch to after availability
- * changes; null for bound tabs or when the current selection stands.
+ * or the draft's Bot changes; null for bound tabs or when the current selection stands. A profile
+ * Bot's draft always runs on that Bot's provider, even before its models are known.
  */
 export function resolveBlankTabReselection(
   tab: Parameters<typeof scopeSettingsToSessionBot>[0],
@@ -107,25 +108,28 @@ export function resolveBlankTabReselection(
 ): BlankTabSelection | null {
   if (tab.conversationId !== null) return null;
 
-  const settingsSnapshot: Record<string, unknown> = tab.providerId
-    ? scopeSettingsToSessionBot(tab, plugin, tab.providerId, plugin.settings)
+  const botProviderId = getDraftBotProviderId(tab, plugin);
+  let providerId = botProviderId ?? tab.providerId;
+  let draftModel = providerId === tab.providerId ? tab.draftModel : null;
+  const settingsSnapshot: Record<string, unknown> = providerId
+    ? scopeSettingsToSessionBot(tab, plugin, providerId, plugin.settings)
     : plugin.settings;
   const enabledProviderIds = ProviderRegistry.getEnabledProviderIds(settingsSnapshot);
-  let providerId = tab.providerId;
-  let draftModel = tab.draftModel;
 
-  if (tab.draftModel) {
+  if (draftModel) {
     // A disabled draft model yields to its provider's first enabled model; with none, it stays.
-    const availableDraftModel = tab.providerId && enabledProviderIds.includes(tab.providerId)
-      ? findProviderModelOption(tab.providerId, tab.draftModel, settingsSnapshot)
-        ?? resolveProviderDefaultModel(tab.providerId, settingsSnapshot)
+    const availableDraftModel = providerId && enabledProviderIds.includes(providerId)
+      ? findProviderModelOption(providerId, draftModel, settingsSnapshot)
+        ?? resolveProviderDefaultModel(providerId, settingsSnapshot)
       : null;
     if (availableDraftModel) draftModel = availableDraftModel;
+  } else if (botProviderId) {
+    draftModel = resolveProviderDefaultModel(botProviderId, settingsSnapshot);
   } else {
     const fallback = resolveBlankTabFallback(
       settingsSnapshot,
       enabledProviderIds,
-      tab.providerId,
+      providerId,
     );
     if (fallback) {
       draftModel = fallback.model;

@@ -26,6 +26,7 @@ The Obssistant vault: the development vault for the Obssistant plugin (Hermes in
 - Search and read notes before saying what they contain.
 - Small, clearly requested edits are fine. Ask before moving, deleting or rewriting many notes.
 - When the user sets a new convention for how the vault is handled, record it here.
+- The user's Personal vault runs only the version released on GitHub, installed and updated by BRAT, as users get it. Never copy a build into it or point `OBSIDIAN_VAULT` at it. To let the user try unreleased work, put the build in the demo vault, `~/obssistant-demo-vault`.
 
 ## Plugin source
 

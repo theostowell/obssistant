@@ -18,10 +18,12 @@ import { Menu, Notice, Platform, Scope, TFile, Vault } from 'obsidian';
 import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { ClaudianViews } from '@/composition/ClaudianViews';
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ProviderBotProfiles } from '@/core/providers/bots/ProviderBotProfiles';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderWorkspaceServices } from '@/core/providers/types';
+import type { ClaudianSettings } from '@/core/types';
 import { BotSetupModal } from '@/features/chat/bots/BotSetupModal';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { sessionProjectId } from '@/features/chat/tabs/draftSeed';
@@ -434,7 +436,7 @@ describe('ClaudianView with sessions off (Bots only)', () => {
 
   async function openBotView(projects = [projectRecord({
     id: 'bot', name: 'Obssistant', bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'obssistant' } },
-  })], { boundBotChat = true } = {}) {
+  })], { boundBotChat = true, settings = {} }: { boundBotChat?: boolean; settings?: Partial<ClaudianSettings> } = {}) {
     const all = [
       conversationRecord('chat', { title: 'Bot Chat', projectId: 'bot', sessionId: 'hermes-bot-chat', messages: [
         { id: 'u1', role: 'user', content: 'Remember this', timestamp: testDate().getTime() },
@@ -443,7 +445,7 @@ describe('ClaudianView with sessions off (Bots only)', () => {
       conversationRecord('side', { title: 'Side', projectId: 'bot', sessionId: 'hermes-chat-side' }),
     ];
     const records = boundBotChat ? all : all.filter(record => record.id !== 'chat');
-    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, enableSessions: false } });
+    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, enableSessions: false, ...settings } });
     return openView({ fixture, records, host: {
       projects: createProjectsFake(projects),
       getConversationList: () => records.map(record => ({ ...record, messageCount: 0, preview: '' })),
@@ -526,6 +528,61 @@ describe('ClaudianView with sessions off (Bots only)', () => {
     const active = records.find(record => record.id === manager.getActiveTab()?.conversationId);
     expect(active).toMatchObject({ title: 'Bot Chat', projectId: 'bot', providerId: 'hermes', sessionId: 'hermes-bot-chat' });
     expect(records.filter(record => record.sessionId === 'hermes-bot-chat')).toHaveLength(1);
+  });
+
+  describe('a blank chat nobody started under a Bot', () => {
+    /** Hermes knows the Bot's models; the connected profile has none, and Claude is on with none either. */
+    const settings: Partial<ClaudianSettings> = {
+      model: 'haiku',
+      providerConfigs: {
+        claude: { enabled: true },
+        hermes: {
+          enabled: true, profile: 'default',
+          profileCatalogsByHost: { [getInstallationKey()]: { obssistant: {
+            defaultModelId: 'deepseek:flash', refreshedAt: 1,
+            models: [{ displayName: 'DeepSeek flash', rawId: 'deepseek:flash', reasoningEfforts: [] }],
+          } } },
+        },
+      },
+    };
+    const expectBotDraft = (manager: TabManager) => {
+      const tab = manager.getActiveTab()!;
+      expect(tab).toMatchObject({ conversationId: null, providerId: 'hermes', draftModel: 'hermes/deepseek:flash' });
+      expect(sessionProjectId(tab.session.runtime)).toBe('bot');
+      expect(within(document.body).getByRole('button', { name: /DeepSeek flash/ })).toBeDefined();
+    };
+
+    it('belongs to the vault\'s Bot while its Bot Chat is still opening', async () => {
+      const profiles = useHermesBotProfiles();
+      const opening = deferred<string>();
+      vi.mocked(profiles.ensureBotChat).mockReturnValue(opening.promise);
+      const { manager } = await openBotView(undefined, { boundBotChat: false, settings });
+      await waitFor(() => expect(profiles.ensureBotChat).toHaveBeenCalled());
+
+      expectBotDraft(manager);
+
+      opening.resolve('hermes-bot-chat');
+      await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBeTruthy());
+    });
+
+    it('still gives way to the Bot Chat once Hermes can be reached', async () => {
+      const profiles = useHermesBotProfiles();
+      vi.mocked(profiles.ensureBotChat).mockRejectedValueOnce(new Error('offline'));
+      const { view, manager } = await openBotView(undefined, { boundBotChat: false, settings });
+      await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('offline'), expect.any(Number)));
+      expectBotDraft(manager);
+
+      view.landOnBot();
+      await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBeTruthy());
+    });
+
+    it('belongs to the vault\'s Bot after the shown chat is deleted', async () => {
+      useHermesBotProfiles();
+      const { manager } = await openBotView(undefined, { settings });
+      await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBe('chat'));
+      await manager.resetConversationTabs('chat');
+      expectBotDraft(manager);
+    });
   });
 
   it('stays on a blank chat that offers the bot setup when the vault has no Hermes bot', async () => {
