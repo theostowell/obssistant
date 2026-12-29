@@ -14,6 +14,7 @@ import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { GROK_BOT_REQUEST_EVENT, LOCAL_BOT_REQUEST_EVENT, SERVER_BOT_REQUEST_EVENT } from '@/features/chat/rendering/WelcomeRenderer';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
+import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed, sessionProjectId } from '@/features/chat/tabs/draftSeed';
@@ -204,6 +205,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
    */
   private syncSessionsMode(): void {
     this.viewContainerEl?.toggleClass('claudian-sessions-off', this.isBotOnly());
+    if (this.isBotOnly()) this.adoptBlankDraft();
     const activeTab = this.tabManager?.getActiveTab();
     const needsBot = this.isBotOnly() && !!activeTab && !activeTab.conversationId && !this.currentBot();
     if (this.needsBot === needsBot) return;
@@ -212,20 +214,36 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     for (const tab of this.tabManager?.getAllTabs() ?? []) tab.controllers.conversationController.refreshWelcome();
   }
 
+  /**
+   * Sessions off: a blank chat nobody started under a Bot (while the Bot Chat opens, or after the shown chat is
+   * deleted) joins the vault's Bot. On its own it would run on another provider.
+   */
+  private adoptBlankDraft(): void {
+    const activeTab = this.tabManager?.getActiveTab();
+    if (!activeTab || activeTab.conversationId) return;
+    const { runtime } = activeTab.session;
+    if (this.plugin.projects.get(sessionProjectId(runtime))) return;
+    const bot = findDefaultBot(this.plugin);
+    if (!bot || isChatOnlyBot(bot)) return;
+    this.adoptedDraft = runtime;
+    activeTab.controllers.conversationController.selectProject(bot.id);
+  }
+
   /** Shows the vault's Bot where the view shows none, as on opening and once the vault's first Bots arrive. */
   landOnBot(): void {
     void this.landInBotChat().catch(() => new Notice(t('chat.bots.errors.open')));
   }
 
   /**
-   * Sessions off: unless the view already shows a Bot's conversation or draft, it opens the vault's Hermes bot's Bot
+   * Sessions off: unless the view already shows a Bot's conversation or a draft started under one, it opens the vault's Hermes bot's Bot
    * Chat. A vault without one stays on a blank chat, whose welcome offers the bot setup.
    */
   private async landInBotChat(): Promise<void> {
     if (this.plugin.settings.enableSessions) return;
     const activeTab = this.tabManager?.getActiveTab();
     const shown = this.plugin.projects.get(activeTab ? sessionProjectId(activeTab.session.runtime) : undefined);
-    if (isBotRecord(shown) && !shown.isArchived) return;
+    const isAdopted = !!activeTab && !activeTab.conversationId && activeTab.session.runtime === this.adoptedDraft;
+    if (isBotRecord(shown) && !shown.isArchived && !isAdopted) return;
     const bot = findDefaultBot(this.plugin);
     if (!bot) return;
     await openBotChat(this.plugin, bot, {
@@ -330,6 +348,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private needsBot = false;
+  /** The blank draft `adoptBlankDraft` last put under a Bot: the Bot Chat may still take its place. */
+  private adoptedDraft: ChatSessionRuntime | null = null;
   private botSetupListenerEl: HTMLElement | null = null;
   private readonly welcomeRequests = [
     [SERVER_BOT_REQUEST_EVENT, (): void => this.openBotSetup('server')],

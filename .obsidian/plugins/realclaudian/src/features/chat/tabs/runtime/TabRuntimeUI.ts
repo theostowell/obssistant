@@ -31,7 +31,7 @@ import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolba
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
 import { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
-import { getSessionBotProfile, getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, scopeSettingsToSessionBot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
+import { getDraftBotProviderId, getSessionBotProfile, getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, scopeSettingsToSessionBot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import type {
   PublishedTabRuntimeRef,
@@ -140,6 +140,8 @@ function buildInputToolbar(
 
   const blankTabUIConfigProxy = (): ProviderChatUIConfig => {
     const baseConfig = getSessionChatUIConfig(core, plugin);
+    // A Bot's chat can't leave its provider, so its draft offers only that provider's models.
+    if (getDraftBotProviderId(core.session.runtime, plugin)) return baseConfig;
     return {
       ...baseConfig,
       getModelOptions: (settings: Record<string, unknown>) =>

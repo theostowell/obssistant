@@ -1,4 +1,4 @@
-import { isProfileBot } from '@/core/bots/botChat';
+import { isProfileBot, type ProfileBotRecord } from '@/core/bots/botChat';
 import {
   findProviderModelOption,
   getProviderSettingsSnapshotWithModel,
@@ -85,6 +85,22 @@ function readProviderServiceTierIntent(
     : fallback;
 }
 
+function getSessionProfileBot(
+  tab: SessionProjectOwner,
+  plugin: ChatFeatureHost,
+  conversation: ConversationSummary | null,
+): ProfileBotRecord | null {
+  const projectId = conversation?.projectId ?? tab.peekModel?.conversationController.project.projectId;
+  const project = projectId ? plugin.projects?.get(projectId) : null;
+  return isProfileBot(project) ? project : null;
+}
+
+/** The enabled provider a blank draft's Bot runs on; its chats can run nowhere else. Null without a profile Bot. */
+export function getDraftBotProviderId(tab: SessionProjectOwner, plugin: ChatFeatureHost): ProviderId | null {
+  const providerId = getSessionProfileBot(tab, plugin, null)?.bot.profile.providerId;
+  return providerId && ProviderRegistry.getEnabledProviderIds(plugin.settings).includes(providerId) ? providerId : null;
+}
+
 /** The active Bot's provider profile name when the tab belongs to a profile Bot of `providerId`. */
 export function getSessionBotProfile(
   tab: SessionProjectOwner,
@@ -92,10 +108,8 @@ export function getSessionBotProfile(
   providerId: ProviderId,
   conversation: ConversationSummary | null = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null,
 ): string | undefined {
-  const projectId = conversation?.projectId ?? tab.peekModel?.conversationController.project.projectId;
-  const project = projectId ? plugin.projects?.get(projectId) : null;
-  if (!isProfileBot(project) || project.bot.profile.providerId !== providerId) return undefined;
-  return project.bot.profile.name;
+  const profile = getSessionProfileBot(tab, plugin, conversation)?.bot.profile;
+  return profile?.providerId === providerId ? profile.name : undefined;
 }
 
 /** `settings` as the session's Bot sees them: model lists and defaults come from the Bot's own profile. */
@@ -122,6 +136,11 @@ export function getSessionSettingsSnapshot(
     ...getChatSettingsSnapshot(scopeSettingsToSessionBot(tab, plugin, providerId, settings, conversation), providerId, model),
     ...(followsBotModel ? { followsBotModel } : {}),
   };
+  // Until a Bot's models are known, the saved fallback may be another provider's model; it must not be shown or sent.
+  if (
+    getSessionBotProfile(tab, plugin, providerId, conversation) !== undefined
+    && !ProviderRegistry.getModelPolicy(providerId).ownsModel(snapshot.model, snapshot)
+  ) snapshot.model = '';
   let selections = tab.providerSelections.get(providerId);
   if (!selections) {
     // Providers with a service-tier policy seed raw provider intent before model-specific clamping

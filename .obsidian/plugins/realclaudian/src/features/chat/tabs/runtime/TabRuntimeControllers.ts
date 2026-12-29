@@ -19,6 +19,7 @@ import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeControllerBundle, TabRuntimeCore } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
+import { onProviderAvailabilityChanged } from '@/features/chat/tabs/tabProviderLifecycle';
 import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type { TabUIComponents } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
@@ -205,7 +206,13 @@ export function buildTabRuntimeControllers(
         applyProviderUIGating(tab, plugin);
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
-      case 'project': ui.refreshProject(); break;
+      case 'project':
+        // The draft's Bot decides its provider and models, so they follow before the model list is looked up.
+        if (onProviderAvailabilityChanged(tab, plugin) && tab.providerId) {
+          void Promise.resolve(options.onProviderChanged?.(tab, tab.providerId)).catch(() => undefined);
+        }
+        ui.refreshProject();
+        break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':

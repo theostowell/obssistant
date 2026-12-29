@@ -5,16 +5,18 @@ import { axe } from '@test/helpers/accessibility';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
-import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component } from 'obsidian';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
+import { ProviderModelCatalogController } from '@/core/providers/models/ProviderModelCatalog';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
-import type { ClaudianSettings, Conversation } from '@/core/types';
+import type { ClaudianSettings, Conversation, ProjectRecord } from '@/core/types';
 import type { ChatViewHost } from '@/features/chat/ChatFeatureHost';
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
@@ -30,7 +32,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function setup() {
+async function setup(overrides: { settings?: Partial<ClaudianSettings>; projects?: readonly ProjectRecord[] } = {}) {
   const app = new App();
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   Object.assign(app.vault, { on: () => ({}), offref() {}, getAbstractFileByPath: () => null });
@@ -42,6 +44,7 @@ async function setup() {
   const settings: Partial<ClaudianSettings> = {
     model: 'claude-sonnet-4-5', permissionMode: 'normal', effortLevel: 'high', excludedTags: [],
     providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']) },
+    ...overrides.settings,
   };
   const conversation: Conversation = {
     id: 'conversation', providerId: 'claude', selectedModel: 'claude-sonnet-4-5', sessionId: 'native',
@@ -61,7 +64,7 @@ async function setup() {
     bindSessionTools: id => messaging.bindSessionTools(id),
     app, settings,
     getConversationSummary: findConversation, getConversationMetadata: findConversation,
-    projects: createProjectsFake(),
+    projects: createProjectsFake(overrides.projects),
     getConversationById: async (id: string) => structuredClone(findConversation(id)),
     getConversationList: () => [...conversations.values()].map(value => ({ ...value, messageCount: value.messages.length, preview: '' })),
     findConversationAcrossViews: () => null,
@@ -408,4 +411,95 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     await sending;
     await manager.destroy();
   }
+});
+
+describe('a new chat under a profile Bot', () => {
+  const bot = projectRecord({
+    id: 'bot', name: 'Helper', bot: { title: '', description: '', profile: { providerId: 'hermes', name: 'helper@box' } },
+  });
+  const helperModels = {
+    defaultModelId: 'deepseek:flash', refreshedAt: 1,
+    models: ['deepseek:pro', 'deepseek:flash'].map(rawId => ({ displayName: rawId, rawId, reasoningEfforts: [] })),
+  };
+  /** The connected profile has no models of its own, as when every Bot in use lives on a server. */
+  const hermes = (catalogs: Record<string, unknown>) => ({
+    enabled: true, profile: 'default', profileCatalogsByHost: { [getInstallationKey()]: catalogs },
+  });
+  const modelButton = (root: HTMLElement) => root.querySelector<HTMLElement>('.claudian-tab-content:not(.claudian-hidden) .claudian-model-btn')!;
+
+  it.each([
+    ['no Claude model is enabled', { claude: { enabled: true } }],
+    ['Claude has models', { claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']) }],
+  ])('runs on the Bot\'s own provider and models when %s', async (_case, claude) => {
+    const { manager, root } = await setup({
+      projects: [bot],
+      settings: { model: 'haiku', providerConfigs: { ...claude, hermes: hermes({ 'helper@box': helperModels }) } },
+    });
+    try {
+      await manager.createTab();
+      await manager.createNewConversation({ projectId: bot.id });
+
+      expect(manager.getActiveTab()).toMatchObject({ providerId: 'hermes', draftModel: 'hermes/deepseek:flash' });
+      const button = modelButton(root);
+      expect(button.getAttribute('aria-label')).toContain('deepseek:flash');
+      fireEvent.click(button);
+      expect(within(root).getAllByRole('option').map(option => option.textContent)).toEqual(['deepseek:flash', 'deepseek:pro']);
+
+      // A model list refresh must not move the draft off its Bot.
+      manager.reconcileProviderAvailability();
+      expect(manager.getActiveTab()).toMatchObject({ providerId: 'hermes', draftModel: 'hermes/deepseek:flash' });
+    } finally {
+      await manager.destroy();
+    }
+  });
+
+  it('switches when a Bot is chosen for a draft already open', async () => {
+    const { manager } = await setup({
+      projects: [bot],
+      settings: {
+        providerConfigs: {
+          claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']), hermes: hermes({ 'helper@box': helperModels }),
+        },
+      },
+    });
+    try {
+      const tab = (await manager.createTab())!;
+      expect(tab.providerId).toBe('claude');
+      tab.controllers.conversationController.selectProject(bot.id);
+      expect(tab).toMatchObject({ providerId: 'hermes', draftModel: 'hermes/deepseek:flash' });
+    } finally {
+      await manager.destroy();
+    }
+  });
+
+  it('looks up the Bot\'s models when none are known, without borrowing another provider\'s', async () => {
+    const refreshProfile = vi.fn(async () => ({ changed: false }));
+    const { manager, root } = await setup({
+      projects: [bot],
+      settings: {
+        model: 'haiku',
+        providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']), hermes: hermes({}) },
+      },
+    });
+    const modelCatalog = Object.assign(new ProviderModelCatalogController({
+      providerName: 'Hermes',
+      store: {
+        read: () => ({ enabled: true, models: [], selectedIds: [], aliases: {} }),
+        write: async () => undefined, notifyChatOptionsChanged: () => undefined,
+      },
+      discover: async () => ({ changed: false }),
+    }), { refreshProfile });
+    ProviderWorkspaceRegistry.setServices('hermes', { modelCatalog });
+    try {
+      await manager.createTab();
+      await manager.createNewConversation({ projectId: bot.id });
+      manager.reconcileProviderAvailability();
+
+      expect(manager.getActiveTab()).toMatchObject({ providerId: 'hermes', draftModel: null });
+      expect(modelButton(root).getAttribute('aria-label')).toContain('Set up models');
+      await waitFor(() => expect(refreshProfile).toHaveBeenCalledWith('helper@box', undefined));
+    } finally {
+      await manager.destroy();
+    }
+  });
 });

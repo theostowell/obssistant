@@ -51,5 +51,6 @@ The four items above are done. The next ones come from "Later".
 - [x] Fix [[Bugs/Compaction summary shows at the top of the Bot Chat]]: Hermes' compaction summary and the reply to it show in the chat as a real exchange.
 - [x] Fix [[Bugs/Messages from desktop don't auto stream]]: a turn taken in Hermes Desktop didn't show in the open chat.
 - [x] Fix [[Bugs/Desktop sessions fail with Internal error (invalid_params)]]: a chat started in Hermes Desktop couldn't be continued in Obsidian.
+- [x] Fix [[Bugs/New chats under a bot show Model unavailable]]: a new chat under a bot started on Claude instead of the bot, with no models to pick.
 - [ ] Decide what to do with the old bot in `.trash/obssistant-legacy-bot/`.
 - [ ] Commit the work. Everything is still uncommitted on `theostowell/claudian-fork-worktree-setup`.
