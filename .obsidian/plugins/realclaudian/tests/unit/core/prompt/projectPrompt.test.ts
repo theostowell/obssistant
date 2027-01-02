@@ -6,7 +6,7 @@ const MEMORY_PATH = '.obssistant/projects/alpha-beta/MEMORY.md';
 const MEMBER_TEXT = [
   '## Project',
   '',
-  'This session is a member of the Claudian project **Alpha & Beta**. A project is a group of sessions working toward one goal.',
+  'This session is a member of the Obssistant project **Alpha & Beta**. A project is a group of sessions working toward one goal.',
   '',
   '### Project Instructions',
   '',

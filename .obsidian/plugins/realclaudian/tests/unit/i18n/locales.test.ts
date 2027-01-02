@@ -56,6 +56,15 @@ describe('locale files', () => {
     }
   });
 
+  // Merging upstream brings its name back.
+  it('never shows the upstream name', () => {
+    for (const translations of [en, ...Object.values(locales)]) {
+      const named = Object.entries(flattenTranslations(translations as unknown as TranslationTree))
+        .filter(([, value]) => /claudian/i.test(value));
+      expect(named).toEqual([]);
+    }
+  });
+
   it('keeps every locale structurally aligned with the English dictionary', () => {
     const englishKeys = Object.keys(english).sort();
     for (const translations of Object.values(locales)) {

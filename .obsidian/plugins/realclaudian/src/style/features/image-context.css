@@ -2,7 +2,7 @@
 .claudian-drop-overlay {
   position: absolute;
   inset: 0;
-  background: rgb(var(--claudian-brand-rgb), 0.08);
+  background: color-mix(in srgb, var(--claudian-brand) 8%, transparent);
   border: 2px dashed var(--claudian-brand);
   border-radius: 6px;
   display: none;

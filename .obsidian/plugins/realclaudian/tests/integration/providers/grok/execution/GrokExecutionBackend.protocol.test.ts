@@ -501,7 +501,7 @@ describe('GrokExecutionBackend', () => {
       expect(fixture.port.send).toHaveBeenCalledTimes(allowed ? 1 : 0);
       expect(result.text).toEqual(allowed
         ? JSON.stringify({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' })
-        : 'Session tools are only available in Claudian main chat sessions with the default tool policy.');
+        : 'Session tools are only available in Obssistant main chat sessions with the default tool policy.');
       await session.dispose();
       await collect(run.events);
     },

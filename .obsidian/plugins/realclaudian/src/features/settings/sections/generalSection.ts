@@ -43,10 +43,7 @@ export function renderLanguageSetting(context: SettingsSectionContext, container
     });
 }
 
-/**
- * Bots and their one ongoing Bot Chat come first, so Sessions are opt-in. `/new` and `/compress` compact a Bot Chat to
- * mark progress, as a Hermes gateway does. `onChanged` runs after the Sessions choice commits.
- */
+/** Bots and their one ongoing Bot Chat come first, so Sessions are opt-in. `onChanged` runs after the choice commits. */
 export function renderSessionsSettings(
   context: SettingsSectionContext,
   container: HTMLElement,
@@ -61,10 +58,6 @@ export function renderSessionsSettings(
         await host.mutateSettings(settings => { settings.enableSessions = value; });
       }, onChanged);
     });
-
-  new AccessibleSetting(container)
-    .setName(t('settings.bots.progress.name'))
-    .setDesc(t('settings.bots.progress.desc'));
 }
 
 /** Where the chat opens and how it is laid out. */

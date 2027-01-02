@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import {
   buildContextFromHistory,
   buildPromptWithHistoryContext,
 } from '@/core/prompt/historyContext';
-import { appendExecutionContext } from '@/core/prompt/promptContext';
+import { appendContextFiles, appendExecutionContext } from '@/core/prompt/promptContext';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import { SESSION_TOOL_ROUTE_HEADER, type SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
 import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
@@ -265,7 +267,9 @@ export class HermesExecutionSession implements ProviderExecutionSession {
       // Hermes compacts with `/compress`; any focus instructions follow the command.
       const blocks = compact
         ? [{ text: `/compress${compact.instructions ? ` ${compact.instructions}` : ''}`, type: 'text' as const }]
-        : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished);
+        : buildPromptBlocks(
+          active.request, this.config.workingDirectory, owner.native.targetCwd, !this.nativeConversationContextEstablished,
+        );
       // Until a fork receives a prompt it has no turns of its own; history needs its fork id until then.
       if ('forkSessionId' in this.state.providerState) this.state.deleteProviderStateValue('forkSessionId');
       active.prompt = owner.native.prompt({ prompt: blocks, sessionId });
@@ -685,9 +689,14 @@ function getInputText(request: ProviderExecutionRequest): string {
  * Builds the prompt. Auxiliary requests (title generation, Inline Edit) carry their instructions inline, because
  * Hermes' ACP server has no system-prompt transport; main-agent turns rely on the profile's own SOUL.
  */
-function buildPromptBlocks(request: ProviderExecutionRequest, replayConversationHistory = false): ACPContentBlock[] {
+function buildPromptBlocks(
+  request: ProviderExecutionRequest,
+  vault: string,
+  botFolder: string,
+  replayConversationHistory: boolean,
+): ACPContentBlock[] {
   const blocks: ACPContentBlock[] = [];
-  let text = appendExecutionContext(getInputText(request), request.context);
+  let text = appendFullPathContext(request, vault, botFolder);
   if (replayConversationHistory && request.conversationHistory?.length) {
     const history = [...request.conversationHistory] as ChatMessage[];
     text = buildPromptWithHistoryContext(buildContextFromHistory(history), text, text, history);
@@ -704,6 +713,37 @@ function buildPromptBlocks(request: ProviderExecutionRequest, replayConversation
     }
   }
   return blocks;
+}
+
+/**
+ * The request's text and context with every vault path written in full, as the Bot's machine sees it: under this
+ * vault, or under a server's own copy of it. Notes mentioned in the text keep their wikilink, which the chat shows,
+ * and are listed with their full paths after it.
+ */
+function appendFullPathContext(request: ProviderExecutionRequest, vault: string, botFolder: string): string {
+  // The Bot's machine decides the separator, not this one.
+  const { resolve } = botFolder.startsWith('/') ? path.posix : path.win32;
+  const full = (vaultPath: string): string => resolve(botFolder, vaultPath);
+  const { context } = request;
+  const input = getInputText(request);
+  const mentioned = request.configuration.systemInstructions.kind === 'main-agent'
+    ? [...input.matchAll(/\[\[([^\]|#^]+)/g)].map(match => match[1]).filter(link => existsSync(path.join(vault, link)))
+    : [];
+  const text = mentioned.length > 0 ? appendContextFiles(input, [...new Set(mentioned)].map(full)) : input;
+  return appendExecutionContext(text, context && {
+    ...context,
+    ...(context.linkedContent ? { linkedContent: { path: full(context.linkedContent.path) } } : {}),
+    selections: context.selections?.map((snapshot) => {
+      switch (snapshot.kind) {
+        case 'editor':
+          return { ...snapshot, selection: { ...snapshot.selection, notePath: full(snapshot.selection.notePath) } };
+        case 'canvas':
+          return { ...snapshot, selection: { ...snapshot.selection, canvasPath: full(snapshot.selection.canvasPath) } };
+        default:
+          return snapshot;
+      }
+    }),
+  });
 }
 
 async function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {

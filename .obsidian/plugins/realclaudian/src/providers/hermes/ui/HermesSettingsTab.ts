@@ -273,21 +273,6 @@ function renderAdvanced(
         });
     });
 
-  new AccessibleSetting(container)
-    .setName(t('settings.hermes.remotes.name'))
-    .setDesc(t('settings.hermes.remotes.desc'))
-    .addTextArea(area => {
-      area
-        .setPlaceholder('vps root@203.0.113.7 /root/vault')
-        .setValue(getHermesProviderSettings(settingsBag).remotes)
-        .onChange(async (value) => {
-          await context.plugin.applyProviderRuntimeSettings(
-            [HERMES_PROVIDER_ID],
-            (settings: ClaudianSettings) => { updateHermesProviderSettings(settings, { remotes: value }); },
-          );
-        });
-    });
-
   // The profile's own files, which Hermes reads at the start of each session (and after compaction).
   if (wholePanel) renderProfileFiles(container, context, profile, workspace);
 

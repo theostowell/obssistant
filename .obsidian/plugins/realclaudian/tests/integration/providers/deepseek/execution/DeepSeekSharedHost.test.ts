@@ -305,7 +305,7 @@ it('refuses a second live view of the same native conversation', async () => {
   await run(first, request('Prompt'), 'bound');
   const second = open(port(), 'alpha');
   const events = await run(second, request('Prompt'));
-  expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', message: expect.stringContaining('already open in another Claudian view') });
+  expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', message: expect.stringContaining('already open in another Obssistant view') });
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
 });
 

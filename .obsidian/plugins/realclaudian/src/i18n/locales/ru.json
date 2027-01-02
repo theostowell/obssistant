@@ -26,9 +26,9 @@
     },
     "promptSuggestionHint": "Tab — принять",
     "selectAvailableModel": "Перед отправкой выберите доступную модель.",
-    "reloadingHistory": "Этот чат был изменён вне Claudian и сейчас перезагружается. Отправьте сообщение снова после завершения загрузки.",
-    "changedOutsideWithBackgroundTask": "Этот чат был продолжен вне Claudian, пока фоновая задача из прежней сессии ещё выполняется. Остановите задачу или дождитесь её завершения, а затем повторите отправку.",
-    "selectAvailableTitleModel": "Выберите доступную модель для заголовков в настройках Claudian.",
+    "reloadingHistory": "Этот чат был изменён вне Obssistant и сейчас перезагружается. Отправьте сообщение снова после завершения загрузки.",
+    "changedOutsideWithBackgroundTask": "Этот чат был продолжен вне Obssistant, пока фоновая задача из прежней сессии ещё выполняется. Остановите задачу или дождитесь её завершения, а затем повторите отправку.",
+    "selectAvailableTitleModel": "Выберите доступную модель для заголовков в настройках Obssistant.",
     "rewind": {
       "confirmMessage": "Откатить до этой точки? Изменения файлов после этого сообщения могут быть перезаписаны или удалены. Это действие нельзя отменить.",
       "confirmMessageConflicts": "Откатить до этой точки? Будут перезаписаны файлы, изменённые вне Agent ({count}):\n{files}",
@@ -115,7 +115,7 @@
       "busySide": "Дополнительный чат ещё отвечает. Дождитесь завершения."
     },
     "zen": {
-      "regionLabel": "Чат Claudian",
+      "regionLabel": "Чат Obssistant",
       "showHistory": "Показать разговор",
       "move": "Переместить панель чата",
       "working": "Работает…",
@@ -192,7 +192,7 @@
     "copyMessage": "Копировать сообщение",
     "showEarlierMessages": "Показать предыдущие сообщения",
     "renderFailed": "Не удалось отобразить содержимое сообщения.",
-    "interruptedHint": "· Что Claudian должен сделать вместо этого?",
+    "interruptedHint": "· Что Obssistant должен сделать вместо этого?",
     "sessions": {
       "empty": "Нет разговоров",
       "noMatch": "Нет подходящих сессий",
@@ -950,7 +950,7 @@
     "insertLabel": "Инструкции по вставке",
     "editPlaceholder": "Инструкции по редактированию…",
     "insertPlaceholder": "Инструкции по вставке…",
-    "modelUnavailable": "Выберите доступную модель в настройках Claudian.",
+    "modelUnavailable": "Выберите доступную модель в настройках Obssistant.",
     "providerFailed": "Не удалось запустить провайдера {provider}.",
     "actionsLabel": "Действия встроенного редактирования",
     "lineOne": "строка",
@@ -983,10 +983,6 @@
       "sessions": {
         "name": "Sessions",
         "desc": "Off shows your Bots, each with its Bot Chat and its sub-sessions. On adds the Sessions and Projects lists."
-      },
-      "progress": {
-        "name": "Marking progress",
-        "desc": "In a Bot Chat, /new and /compress compact the conversation instead of starting over, so the Bot keeps its thread. Use /side for a quick aside that is not saved."
       }
     },
     "display": "Отображение",
@@ -998,7 +994,7 @@
     "experimental": "Экспериментальное",
     "advanced": "Дополнительно",
     "userName": {
-      "name": "Как Claudian должен обращаться к вам?",
+      "name": "Как Obssistant должен обращаться к вам?",
       "desc": "Ваше имя для персонализированных приветствий (оставьте пустым для общих приветствий)"
     },
     "excludedTags": {
@@ -1104,7 +1100,7 @@
     },
     "allowPluginAPIActions": {
       "name": "Разрешить другим плагинам действовать через API плагина",
-      "desc": "Позволяет другим включённым плагинам через API плагина Claudian отправлять промпты, которые приходят как ваши собственные, останавливать выполняемые ходы, отвечать на запросы разрешений и вопросы, а также открывать сессии. Чтение сессий и ответов остаётся доступным, когда параметр выключен."
+      "desc": "Позволяет другим включённым плагинам через API плагина Obssistant отправлять промпты, которые приходят как ваши собственные, останавливать выполняемые ходы, отвечать на запросы разрешений и вопросы, а также открывать сессии. Чтение сессий и ответов остаётся доступным, когда параметр выключен."
     },
     "sessionAutoArchiveAfter": {
       "name": "Автоматически архивировать неактивные сессии",
@@ -1123,7 +1119,7 @@
     },
     "enableAutoScroll": {
       "name": "Автопрокрутка во время потоковой передачи",
-      "desc": "Автоматически прокручивать вниз, пока Claude передаёт ответы. Отключите, чтобы оставаться наверху и читать с начала."
+      "desc": "Автоматически прокручивать вниз, пока передаются ответы. Отключите, чтобы оставаться наверху и читать с начала."
     },
     "enableFlavorTexts": {
       "name": "Игривые сообщения ожидания",
@@ -1142,7 +1138,7 @@
       "desc": "Показывать diff для Write и Edit раскрытым при первом появлении."
     },
     "chatViewPlacement": {
-      "name": "Открывать Claudian в",
+      "name": "Открывать Obssistant в",
       "desc": "Выберите, где открывать панель чата при создании",
       "rightSidebar": "Правая боковая панель",
       "leftSidebar": "Левая боковая панель",
@@ -1181,7 +1177,7 @@
     },
     "providerEnablement": {
       "name": "Включить {provider}",
-      "lastProviderWarning": "Для работы Claudian должен быть включён хотя бы один провайдер.",
+      "lastProviderWarning": "Для работы Obssistant должен быть включён хотя бы один провайдер.",
       "noModelsWarning": "Нет включённых моделей {provider}. В разделе «Модели» ниже включите хотя бы одну модель."
     },
     "modelPicker": {
@@ -1310,7 +1306,7 @@
         "desc": "Дополнительные переменные окружения, передаваемые в OpenCode."
       },
       "migrationNotice": {
-        "text": "OpenCode v1 больше не поддерживается. Обновитесь до OpenCode v2, чтобы использовать его в Claudian.",
+        "text": "OpenCode v1 больше не поддерживается. Обновитесь до OpenCode v2, чтобы использовать его в Obssistant.",
         "link": "Перейти на OpenCode v2"
       }
     },
@@ -1320,7 +1316,7 @@
         "desc": "Переменные окружения, передаваемые только в Pi."
       },
       "models": {
-        "desc": "Claudian ведёт собственный список моделей отдельно от enabledModels в Pi. Кнопка «Обнаружить» показывает все модели, которые Pi может аутентифицировать в текущем окружении, сгруппированные по маршруту провайдера, который вызовет Pi. Маршрут определяет учётные данные и оплату."
+        "desc": "Obssistant ведёт собственный список моделей отдельно от enabledModels в Pi. Кнопка «Обнаружить» показывает все модели, которые Pi может аутентифицировать в текущем окружении, сгруппированные по маршруту провайдера, который вызовет Pi. Маршрут определяет учётные данные и оплату."
       }
     },
     "grok": {
@@ -1367,10 +1363,6 @@
       },
       "update": "Update Hermes",
       "updateFailed": "Could not open Terminal to update Hermes: {message}",
-      "remotes": {
-        "name": "Remote Hermes",
-        "desc": "Servers whose bots you can use, one per line: a name, the SSH destination and the vault's folder on that machine, such as \"vps root@box.example.ts.net /root/vault\". Obssistant connects over SSH with the keys in your SSH agent. New Bot → Connect to a server adds one for you."
-      },
       "machines": {
         "heading": "Where your bots run",
         "connectDesc": "Every bot on the server joins this vault. You can connect more than one server.",
@@ -1390,7 +1382,7 @@
         "desc": "Переменные окружения, передаваемые только Antigravity (agy), например GEMINI_API_KEY."
       },
       "listModelsFailed": "Не удалось получить список моделей Antigravity. Запустите agy models в терминале, чтобы узнать подробности. Для входа выполните agy acp --login.",
-      "updateReminder": "Claudian поддерживает только последнюю версию agy, а agy быстро меняется. Обновляйте его:"
+      "updateReminder": "Obssistant поддерживает только последнюю версию agy, а agy быстро меняется. Обновляйте его:"
     },
     "deepseek": {
       "installation": {
@@ -1404,7 +1396,7 @@
       },
       "presetPlugins": {
         "name": "Дополнительные плагины пресета",
-        "desc": "Для опытных пользователей. YAML-список (в формате dsh) строк нативных плагинов dsh, добавляемых в чат-пресет Claudian; у каждой строки должны быть свои \"id\" и \"name\". Эти строки не могут заменить собственные строки Claudian. Сохранение перезапускает DeepSeek Harness и останавливает текущие ходы. Плагины без интерфейса в Claudian, например режим планирования, могут не работать."
+        "desc": "Для опытных пользователей. YAML-список (в формате dsh) строк нативных плагинов dsh, добавляемых в чат-пресет Obssistant; у каждой строки должны быть свои \"id\" и \"name\". Эти строки не могут заменить собственные строки Obssistant. Сохранение перезапускает DeepSeek Harness и останавливает текущие ходы. Плагины без интерфейса в Obssistant, например режим планирования, могут не работать."
       },
       "presetPreview": "Предпросмотр пресета",
       "environment": {
@@ -1512,7 +1504,7 @@
     "executionTarget": {
       "installationMethod": {
         "name": "Способ установки",
-        "desc": "Как Claudian должен запускать {provider} в Windows. «Нативный Windows» использует путь к исполняемому файлу Windows. WSL запускает Linux CLI внутри выбранного дистрибутива.",
+        "desc": "Как Obssistant должен запускать {provider} в Windows. «Нативный Windows» использует путь к исполняемому файлу Windows. WSL запускает Linux CLI внутри выбранного дистрибутива.",
         "nativeWindows": "Нативный Windows",
         "wsl": "WSL"
       },

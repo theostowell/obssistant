@@ -386,7 +386,7 @@ describe('ClaudeExecutionBackend', () => {
     }).events);
     expect(events).toContainEqual(expect.objectContaining({ type: 'execution_error', category: 'configuration' }));
     expect(JSON.stringify(events)).toContain('selected Claude Code model is unavailable');
-    expect(JSON.stringify(events)).toContain('Open Claudian settings → Claude Code');
+    expect(JSON.stringify(events)).toContain('Open Obssistant settings → Claude Code');
     expect(sdkMock.getQueryCallCount()).toBe(0);
     await session.dispose();
   });
