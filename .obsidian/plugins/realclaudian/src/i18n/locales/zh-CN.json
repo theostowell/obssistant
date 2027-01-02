@@ -26,9 +26,9 @@
     },
     "promptSuggestionHint": "按 Tab 接受",
     "selectAvailableModel": "请先选择可用的模型再发送。",
-    "reloadingHistory": "此对话在 Claudian 外部发生了变更，正在重新加载。请等待加载完成后再发送。",
-    "changedOutsideWithBackgroundTask": "此对话已在 Claudian 外部继续进行，但此前会话的后台任务仍在运行。请停止该任务或等待其完成后再发送。",
-    "selectAvailableTitleModel": "请在 Claudian 设置中选择可用的标题生成模型。",
+    "reloadingHistory": "此对话在 Obssistant 外部发生了变更，正在重新加载。请等待加载完成后再发送。",
+    "changedOutsideWithBackgroundTask": "此对话已在 Obssistant 外部继续进行，但此前会话的后台任务仍在运行。请停止该任务或等待其完成后再发送。",
+    "selectAvailableTitleModel": "请在 Obssistant 设置中选择可用的标题生成模型。",
     "rewind": {
       "confirmMessage": "确定回退到此处？此消息之后的文件更改可能会被覆盖或删除，且此操作无法撤销。",
       "confirmMessageConflicts": "确定回退到此处？以下 {count} 个文件已在 Agent 外部被修改，回退将覆盖这些更改：\n{files}",
@@ -115,7 +115,7 @@
       "busySide": "侧边对话仍在回复中，请等待其完成。"
     },
     "zen": {
-      "regionLabel": "Claudian 聊天",
+      "regionLabel": "Obssistant 聊天",
       "showHistory": "显示对话",
       "move": "移动聊天面板",
       "working": "处理中…",
@@ -192,7 +192,7 @@
     "copyMessage": "复制消息",
     "showEarlierMessages": "显示更早的消息",
     "renderFailed": "消息内容渲染失败。",
-    "interruptedHint": "· 接下来想让 Claudian 做什么？",
+    "interruptedHint": "· 接下来想让 Obssistant 做什么？",
     "sessions": {
       "empty": "暂无对话",
       "noMatch": "没有匹配的会话",
@@ -950,7 +950,7 @@
     "insertLabel": "插入指令",
     "editPlaceholder": "编辑指令…",
     "insertPlaceholder": "插入指令…",
-    "modelUnavailable": "请在 Claudian 设置中选择可用模型。",
+    "modelUnavailable": "请在 Obssistant 设置中选择可用模型。",
     "providerFailed": "无法启动 {provider} 提供商。",
     "actionsLabel": "行内编辑操作",
     "lineOne": "行",
@@ -983,10 +983,6 @@
       "sessions": {
         "name": "Sessions",
         "desc": "Off shows your Bots, each with its Bot Chat and its sub-sessions. On adds the Sessions and Projects lists."
-      },
-      "progress": {
-        "name": "Marking progress",
-        "desc": "In a Bot Chat, /new and /compress compact the conversation instead of starting over, so the Bot keeps its thread. Use /side for a quick aside that is not saved."
       }
     },
     "display": "显示",
@@ -998,7 +994,7 @@
     "experimental": "实验性功能",
     "advanced": "高级",
     "userName": {
-      "name": "Claudian 应该如何称呼你？",
+      "name": "Obssistant 应该如何称呼你？",
       "desc": "用于个性化问候的称呼（留空则使用通用问候）"
     },
     "excludedTags": {
@@ -1104,7 +1100,7 @@
     },
     "allowPluginAPIActions": {
       "name": "允许其他插件通过插件 API 执行操作",
-      "desc": "允许其他已启用的插件通过 Claudian 的插件 API 发送提示词（会被视为你本人的输入）、停止正在运行的轮次、回答批准请求和问题，以及打开会话。关闭时仍可读取会话和回复。"
+      "desc": "允许其他已启用的插件通过 Obssistant 的插件 API 发送提示词（会被视为你本人的输入）、停止正在运行的轮次、回答批准请求和问题，以及打开会话。关闭时仍可读取会话和回复。"
     },
     "sessionAutoArchiveAfter": {
       "name": "自动归档不活跃会话",
@@ -1123,7 +1119,7 @@
     },
     "enableAutoScroll": {
       "name": "流式传输时自动滚动",
-      "desc": "在 Claude 流式传输响应时自动滚动到底部。禁用后将停留在顶部，从头开始阅读。"
+      "desc": "在响应流式传输时自动滚动到底部。禁用后将停留在顶部，从头开始阅读。"
     },
     "enableFlavorTexts": {
       "name": "趣味等待文案",
@@ -1142,7 +1138,7 @@
       "desc": "Write 和 Edit 的差异对比首次出现时默认展开。"
     },
     "chatViewPlacement": {
-      "name": "Claudian 打开位置",
+      "name": "Obssistant 打开位置",
       "desc": "选择新建聊天面板时的打开位置",
       "rightSidebar": "右侧边栏",
       "leftSidebar": "左侧边栏",
@@ -1181,7 +1177,7 @@
     },
     "providerEnablement": {
       "name": "启用 {provider}",
-      "lastProviderWarning": "至少需要启用一个提供商，Claudian 才能正常工作。",
+      "lastProviderWarning": "至少需要启用一个提供商，Obssistant 才能正常工作。",
       "noModelsWarning": "未启用任何 {provider} 模型。请前往下方的“模型”部分并至少启用一个模型。"
     },
     "modelPicker": {
@@ -1310,7 +1306,7 @@
         "desc": "传递给 OpenCode 的额外环境变量。"
       },
       "migrationNotice": {
-        "text": "OpenCode v1 已不再受支持。请更新到 OpenCode v2 以在 Claudian 中使用。",
+        "text": "OpenCode v1 已不再受支持。请更新到 OpenCode v2 以在 Obssistant 中使用。",
         "link": "迁移到 OpenCode v2"
       }
     },
@@ -1320,7 +1316,7 @@
         "desc": "仅传递给 Pi 的环境变量。"
       },
       "models": {
-        "desc": "Claudian 维护独立的模型列表，与 Pi 的 enabledModels 互不影响。点击“发现”可列出 Pi 在当前环境中可认证的所有模型，并按 Pi 实际调用的提供商路由分组。路由决定了所使用的凭据与计费方式。"
+        "desc": "Obssistant 维护独立的模型列表，与 Pi 的 enabledModels 互不影响。点击“发现”可列出 Pi 在当前环境中可认证的所有模型，并按 Pi 实际调用的提供商路由分组。路由决定了所使用的凭据与计费方式。"
       }
     },
     "grok": {
@@ -1367,10 +1363,6 @@
       },
       "update": "Update Hermes",
       "updateFailed": "Could not open Terminal to update Hermes: {message}",
-      "remotes": {
-        "name": "Remote Hermes",
-        "desc": "Servers whose bots you can use, one per line: a name, the SSH destination and the vault's folder on that machine, such as \"vps root@box.example.ts.net /root/vault\". Obssistant connects over SSH with the keys in your SSH agent. New Bot → Connect to a server adds one for you."
-      },
       "machines": {
         "heading": "Where your bots run",
         "connectDesc": "Every bot on the server joins this vault. You can connect more than one server.",
@@ -1390,7 +1382,7 @@
         "desc": "仅传递给 Antigravity（agy）的环境变量，例如 GEMINI_API_KEY。"
       },
       "listModelsFailed": "无法获取 Antigravity 模型列表。在终端运行 agy models 查看详情。如需登录，请运行 agy acp --login。",
-      "updateReminder": "Claudian 仅支持最新版 agy，且 agy 迭代较快，请及时保持更新："
+      "updateReminder": "Obssistant 仅支持最新版 agy，且 agy 迭代较快，请及时保持更新："
     },
     "deepseek": {
       "installation": {
@@ -1404,7 +1396,7 @@
       },
       "presetPlugins": {
         "name": "附加预设插件",
-        "desc": "高级选项。以 YAML 列表（dsh 格式）填写要追加到 Claudian 聊天预设中的原生 dsh 插件条目，每项需包含各自的 \"id\" 和 \"name\"，且不能替换 Claudian 内置条目。保存后会重启 DeepSeek Harness 并中止正在进行的轮次。Claudian 尚未提供界面支持的插件（如规划模式）可能无法正常工作。"
+        "desc": "高级选项。以 YAML 列表（dsh 格式）填写要追加到 Obssistant 聊天预设中的原生 dsh 插件条目，每项需包含各自的 \"id\" 和 \"name\"，且不能替换 Obssistant 内置条目。保存后会重启 DeepSeek Harness 并中止正在进行的轮次。Obssistant 尚未提供界面支持的插件（如规划模式）可能无法正常工作。"
       },
       "presetPreview": "预设预览",
       "environment": {
@@ -1512,7 +1504,7 @@
     "executionTarget": {
       "installationMethod": {
         "name": "安装方式",
-        "desc": "Claudian 在 Windows 上启动 {provider} 的方式。原生 Windows 使用 Windows 可执行文件路径；WSL 会在所选发行版内启动 Linux CLI。",
+        "desc": "Obssistant 在 Windows 上启动 {provider} 的方式。原生 Windows 使用 Windows 可执行文件路径；WSL 会在所选发行版内启动 Linux CLI。",
         "nativeWindows": "原生 Windows",
         "wsl": "WSL"
       },

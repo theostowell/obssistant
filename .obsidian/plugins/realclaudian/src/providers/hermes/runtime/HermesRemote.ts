@@ -59,7 +59,7 @@ export function resolveHermesProfile(key: string, remotesText: string): HermesPr
   if (at < 0) return { profile: key, remote: null };
   const name = key.slice(at + 1);
   const remote = parseHermesRemotes(remotesText).find(candidate => candidate.name === name);
-  if (!remote) throw new Error(`No remote Hermes named "${name}". Add it under Settings → Advanced → Remote Hermes.`);
+  if (!remote) throw new Error(`The server "${name}" is not connected. Connect it under Settings → Obssistant → Hermes.`);
   return { profile: key.slice(0, at), remote };
 }
 

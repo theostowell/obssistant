@@ -1,10 +1,10 @@
 {
   "id": "obssistant",
   "name": "Obssistant",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "minAppVersion": "1.13.0",
-  "description": "Bots with a soul, a memory and one ongoing chat, living in your vault. A fork of Claudian that runs Claude Code, Codex and other agents with your vault as their working directory.",
-  "author": "Theo Stowell (fork of Claudian by Yishen Tu)",
+  "description": "Bots with a soul, a memory and one ongoing chat, living in your vault. Runs on Hermes Agent, on your own server or on your computer.",
+  "author": "Theo Stowell",
   "authorUrl": "https://github.com/theostowell/obssistant",
   "isDesktopOnly": true
 }

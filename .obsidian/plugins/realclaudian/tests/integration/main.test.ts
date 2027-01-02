@@ -4249,7 +4249,7 @@ describe('ClaudianPlugin', () => {
       mockApp.workspace.getRightLeaf.mockReturnValue(rightLeaf);
       await plugin.onload();
       // Acting members are off by default and follow the committed setting without republishing the API.
-      await expect(plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to act through the Claudian API');
+      await expect(plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to act through the Obssistant API');
       await chatHostOf().mutateSettings(settings => { settings.allowPluginAPIActions = true; });
       await expect(plugin.api.openSession('missing')).rejects.toThrow('The session does not exist or is archived');
       expect(rightLeaf.setViewState).not.toHaveBeenCalled();

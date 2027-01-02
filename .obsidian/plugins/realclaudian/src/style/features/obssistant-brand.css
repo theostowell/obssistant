@@ -1,5 +1,5 @@
 /*
- * Obssistant brand layer: the purple accent, Bot marks, the Bot-aware welcome and the Bots roster.
+ * Obssistant brand layer: the accent colour, Bot marks, the Bot-aware welcome and the Bots roster.
  * Visual only; it restyles Claudian's existing elements and adds styles for the Bot elements.
  */
 
@@ -8,7 +8,7 @@
   --claudian-user-bubble-border: color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
 
-/* User messages: a soft bubble in the vault's accent colour (Settings → Appearance), not Obssistant purple */
+/* User messages: a soft bubble in the accent colour */
 .claudian-message-user > .claudian-message-content {
   background: var(--claudian-user-bubble);
   border: 1px solid var(--claudian-user-bubble-border);
@@ -16,24 +16,24 @@
 }
 
 /*
- * Obssistant purple is the accent whichever provider runs the Bot. Claudian recolours `--claudian-brand` per
- * provider (Claude orange, Codex black...); only the provider logo keeps that colour here.
+ * The vault's accent colour (Settings → Appearance) is the accent whichever provider runs the Bot. Claudian
+ * recolours `--claudian-brand` per provider (Claude orange, Codex black...); only the provider logo keeps that
+ * colour here.
  */
 body .claudian-container[data-provider],
 body .claudian-inline-input-container[data-provider],
 body .claudian-inline-menu-layer[data-provider] {
-  --claudian-brand: var(--claudian-obssistant-purple);
-  --claudian-brand-rgb: var(--claudian-obssistant-purple-rgb);
+  --claudian-brand: var(--color-accent);
 }
 
-/* Composer: always bordered in Obssistant purple, stronger with a ring while typing */
+/* Composer: always bordered in the accent colour, stronger with a ring while typing */
 .claudian-input-wrapper {
-  --claudian-input-wrapper-border-color: rgb(var(--claudian-obssistant-purple-rgb), 0.45);
+  --claudian-input-wrapper-border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
 }
 
 .claudian-input-wrapper:focus-within {
-  --claudian-input-wrapper-border-color: rgb(var(--claudian-obssistant-purple-rgb), 0.8);
-  --claudian-input-wrapper-box-shadow: 0 0 0 2px rgb(var(--claudian-obssistant-purple-rgb), 0.16);
+  --claudian-input-wrapper-border-color: color-mix(in srgb, var(--color-accent) 80%, transparent);
+  --claudian-input-wrapper-box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
 /* The side-chat preview keeps its own colour */
@@ -320,7 +320,7 @@ body .claudian-inline-menu-layer[data-provider] {
 }
 
 .claudian-bot-bar .claudian-bot-bar-item.is-current {
-  border-color: rgb(var(--claudian-brand-rgb), 0.7);
+  border-color: color-mix(in srgb, var(--claudian-brand) 70%, transparent);
 }
 
 .claudian-bot-bar .claudian-bot-bar-item:focus-visible {

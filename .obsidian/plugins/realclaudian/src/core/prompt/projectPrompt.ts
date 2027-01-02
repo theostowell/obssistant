@@ -10,7 +10,7 @@ function formatInstructions(instructions: string): string {
 export function renderProjectMemberInstructions(record: ProjectPromptRecord): string {
   return `## Project
 
-This session is a member of the Claudian project **${record.name}**. A project is a group of sessions working toward one goal.
+This session is a member of the Obssistant project **${record.name}**. A project is a group of sessions working toward one goal.
 
 ### Project Instructions
 

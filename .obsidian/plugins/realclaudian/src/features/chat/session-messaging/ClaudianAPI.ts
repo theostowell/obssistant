@@ -64,7 +64,7 @@ export function createClaudianAPI(
 ): ClaudianAPI {
   const requireActionsAllowed = (): void => {
     if (getSettings().allowPluginAPIActions !== true) {
-      throw new Error('Other plugins are not allowed to act through the Claudian API. The user can allow it in Claudian settings.');
+      throw new Error('Other plugins are not allowed to act through the Obssistant API. The user can allow it in Obssistant settings.');
     }
   };
   return Object.freeze({

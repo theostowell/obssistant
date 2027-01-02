@@ -55,12 +55,12 @@ const messages: ChatMessage[] = [
     ] },
 ];
 
-const INTERRUPTED = 'Interrupted · What should Claudian do instead?';
+const INTERRUPTED = 'Interrupted · What should Obssistant do instead?';
 
 /** The interrupted disclosure's header is the interrupt indicator itself, never repeated in its body. */
 function expectInterruptHeader(header: HTMLElement, history: HTMLElement): void {
   expect([header.querySelector('.claudian-interrupted')?.textContent, header.querySelector('.claudian-interrupted-hint')?.textContent])
-    .toEqual(['Interrupted', '· What should Claudian do instead?']);
+    .toEqual(['Interrupted', '· What should Obssistant do instead?']);
   expect(history.querySelector('.claudian-interrupted, .claudian-interrupted-hint')).toBeNull();
 }
 

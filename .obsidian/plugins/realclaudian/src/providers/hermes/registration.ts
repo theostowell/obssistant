@@ -11,6 +11,7 @@ import { hermesSettingsReconciler } from './env/HermesSettingsReconciler';
 import { HermesExecutionBackend } from './execution/HermesExecutionBackend';
 import { hermesModelPolicy } from './HermesModelPolicy';
 import { HermesConversationHistoryService } from './history/HermesConversationHistoryService';
+import { parseHermesRemotes } from './runtime/HermesRemote';
 import {
   getHermesProviderSettings,
   HERMES_PROVIDER_ID,
@@ -37,6 +38,11 @@ export const hermesProviderRegistration: ProviderModule = {
   ),
   isEnabled: settings => getHermesProviderSettings(settings).enabled,
   modelPolicy: hermesModelPolicy,
+  // Inline Edit tells the connected profile where the vault is: on a server, that is the server's copy.
+  resolveExecutionWorkingDirectory: (host, workingDirectory) => {
+    const { profile, remotes } = getHermesProviderSettings(host.settings);
+    return parseHermesRemotes(remotes).find(remote => profile.endsWith(`@${remote.name}`))?.cwd ?? workingDirectory;
+  },
   setEnabled: (settings, enabled) => updateHermesProviderSettings(settings, { enabled }),
   settingsReconciler: hermesSettingsReconciler,
   settingsStorage: {

@@ -131,7 +131,7 @@ button.claudian-input-nav-btn[aria-disabled='true'] {
   padding: 5px 6px 5px 10px;
   border-bottom: 1px solid var(--background-modifier-border);
   border-radius: calc(var(--claudian-input-wrapper-radius) - 1px) calc(var(--claudian-input-wrapper-radius) - 1px) 0 0;
-  background-color: rgb(var(--claudian-brand-rgb), 0.06);
+  background-color: color-mix(in srgb, var(--claudian-brand) 6%, transparent);
   color: var(--text-muted);
   font-size: calc(12 * var(--claudian-font-px));
 }

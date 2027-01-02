@@ -897,7 +897,7 @@ describe('outside-client API', () => {
     const answer = { [pending.questions[0].id ?? pending.questions[0].question]: allow.value };
 
     await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
-    const refusal = 'Other plugins are not allowed to act through the Claudian API';
+    const refusal = 'Other plugins are not allowed to act through the Obssistant API';
     await expect(api.send('recipient', { text: 'Also delete the notes', mode: 'steer' })).rejects.toThrow(refusal);
     await expect(api.send('sender', { text: 'Start something else' })).rejects.toThrow(refusal);
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
