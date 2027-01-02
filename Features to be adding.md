@@ -52,5 +52,7 @@ The four items above are done. The next ones come from "Later".
 - [x] Fix [[Bugs/Messages from desktop don't auto stream]]: a turn taken in Hermes Desktop didn't show in the open chat.
 - [x] Fix [[Bugs/Desktop sessions fail with Internal error (invalid_params)]]: a chat started in Hermes Desktop couldn't be continued in Obsidian.
 - [x] Fix [[Bugs/New chats under a bot show Model unavailable]]: a new chat under a bot started on Claude instead of the bot, with no models to pick.
+- [x] Fix [[Bugs/Chats fail with gateway refused the ticket after Hermes updates]]: once the server's Hermes restarted, every message failed until Obsidian was restarted.
+- [x] Fix [[Bugs/Chats stop working ten minutes after Obsidian connects]]: new chats failed once Hermes' ticket process had been idle for 10 minutes.
 - [ ] Decide what to do with the old bot in `.trash/obssistant-legacy-bot/`.
 - [ ] Commit the work. Everything is still uncommitted on `theostowell/claudian-fork-worktree-setup`.

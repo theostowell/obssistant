@@ -4,11 +4,11 @@
  */
 
 .claudian-container {
-  --claudian-user-bubble: rgb(var(--claudian-brand-rgb), 0.12);
-  --claudian-user-bubble-border: rgb(var(--claudian-brand-rgb), 0.28);
+  --claudian-user-bubble: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  --claudian-user-bubble-border: color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
 
-/* User messages: a soft brand-tinted bubble */
+/* User messages: a soft bubble in the vault's accent colour (Settings → Appearance), not Obssistant purple */
 .claudian-message-user > .claudian-message-content {
   background: var(--claudian-user-bubble);
   border: 1px solid var(--claudian-user-bubble-border);

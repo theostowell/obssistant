@@ -26,6 +26,8 @@ type TicketReply = { ok: true; ticket: string } | { ok: false; error: Error };
  * mints the single-use ticket each WebSocket opens with. Nothing on the box listens beyond its own loopback for this.
  */
 export class HermesGatewayLink {
+  private readonly closeListeners = new Set<() => void>();
+  private hasEnded = false;
   private nextId = 1;
   private readonly waiting = new Map<number, (reply: TicketReply) => void>();
 
@@ -56,12 +58,13 @@ export class HermesGatewayLink {
     }
   }
 
+  /** Whether it still gives tickets. Hermes ends `--serve` after 10 idle minutes, while `ssh` stays up for the sockets open through it. */
   isAlive(): boolean {
-    return this.tunnel.isAlive();
+    return !this.hasEnded && this.tunnel.isAlive();
   }
 
-  onClose(listener: () => void): () => void {
-    return this.tunnel.onExit(listener);
+  onClose(listener: () => void): void {
+    this.closeListeners.add(listener);
   }
 
   /** A single-use credential for one WebSocket, valid for seconds. Never log it. */
@@ -88,6 +91,13 @@ export class HermesGatewayLink {
     return this.tunnel.shutdown();
   }
 
+  #end(): void {
+    if (this.hasEnded) return;
+    this.hasEnded = true;
+    for (const settle of [...this.waiting.values()]) settle({ ok: false, error: new Error('Hermes transport closed') });
+    for (const listener of this.closeListeners) listener();
+  }
+
   #start(remote: HermesRemote): Promise<void> {
     return new Promise((resolve, reject) => {
       const failure = (fallback: string): Error =>
@@ -99,13 +109,13 @@ export class HermesGatewayLink {
       this.tunnel.onExit(() => {
         window.clearTimeout(timer);
         reject(failure(`The connection to ${remote.name} closed.`));
-        for (const settle of [...this.waiting.values()]) settle({ ok: false, error: new Error('Hermes transport closed') });
+        this.#end();
       });
       this.tunnel.onError(error => { window.clearTimeout(timer); reject(error); });
       this.tunnel.start();
       // A pipe the tunnel already closed fails asynchronously; its exit reports it.
       this.tunnel.stdin.on('error', () => undefined);
-      createInterface({ input: this.tunnel.stdout }).on('line', (line) => {
+      createInterface({ input: this.tunnel.stdout }).on('close', () => this.#end()).on('line', (line) => {
         const message = parseRecord(line);
         if (message?.type === 'hello') {
           window.clearTimeout(timer);
@@ -126,6 +136,8 @@ export class HermesGatewayLink {
 export interface HermesGatewayLease {
   readonly link: HermesGatewayLink;
   release(): void;
+  /** Releases a link that gives no tickets: the next lease opens a new one, and this one closes after its last user. */
+  retire(): void;
 }
 
 interface SharedLink {
@@ -164,14 +176,23 @@ export async function leaseHermesGatewayLink(
     if (released) return;
     released = true;
     held.users--;
-    if (held.users > 0 || shared.get(key) !== held) return;
+    if (held.users > 0) return;
+    const close = (): void => { void held.opening.then(link => link.close()).catch(() => undefined); };
+    if (shared.get(key) !== held) {
+      close();
+      return;
+    }
     held.linger = window.setTimeout(() => {
       shared.delete(key);
-      void held.opening.then(link => link.close()).catch(() => undefined);
+      close();
     }, LINGER_MS);
   };
+  const retire = (): void => {
+    if (shared.get(key) === held) shared.delete(key);
+    release();
+  };
   try {
-    return { link: await held.opening, release };
+    return { link: await held.opening, release, retire };
   } catch (error) {
     release();
     throw error;

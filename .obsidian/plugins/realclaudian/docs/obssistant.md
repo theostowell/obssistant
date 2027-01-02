@@ -30,7 +30,7 @@ Five tabs, about Hermes and the bots only. **General**: language, Sessions, appr
 
 ## Look
 
-A bot's mark is its Hermes profile's own picture (`assets/avatar.*`, copied into `.obssistant/bots/<profile>/avatar.png`). A profile without one gets its provider's Bot icon (`getBotIcon`): Hermes Agent's app icon on its white tile, or Grok Bot's ball face cut out in the text colour, so it follows the theme. The composer's model button shows no icon for Hermes. The plain Obssistant rounded square (purple radial gradient lit from the top left, no face) is only for the welcome page without a Bot, and for Bots that aren't profiles. Brand purple is `#8758ff`. Keep Claudian's conversation navigator, since the product leads people to one long Bot Chat.
+A bot's mark is its Hermes profile's own picture (`assets/avatar.*`, copied into `.obssistant/bots/<profile>/avatar.png`). A profile without one gets its provider's Bot icon (`getBotIcon`): Hermes Agent's app icon on its white tile, or Grok Bot's ball face cut out in the text colour, so it follows the theme. The composer's model button shows no icon for Hermes. The plain Obssistant rounded square (purple radial gradient lit from the top left, no face) is only for the welcome page without a Bot, and for Bots that aren't profiles. Brand purple is `#8758ff`. The user's message bubbles take the vault's accent colour (Settings → Appearance) instead. Keep Claudian's conversation navigator, since the product leads people to one long Bot Chat.
 
 ## Later
 

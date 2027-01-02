@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 
 import { HermesGatewayClient, HermesGatewayClosedError } from '@/providers/hermes/gateway/HermesGatewayClient';
+import { type HermesGatewayLink, leaseHermesGatewayLink } from '@/providers/hermes/gateway/HermesGatewayLink';
 import { watchHermesGatewaySessions } from '@/providers/hermes/gateway/watchHermesGatewaySessions';
 
 const REMOTE = { cwd: '/v', name: 'vps', ssh: 'root@vps' };
@@ -30,7 +31,7 @@ it('opens with a ticket, matches replies, passes events on, and fails open calls
   });
   const release = vi.fn();
   const origin = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const client = await HermesGatewayClient.open(REMOTE, async () => ({ link: { origin, ticket: async () => 'T1' }, release }));
+  const client = await HermesGatewayClient.open(REMOTE, async () => ({ link: { origin, ticket: async () => 'T1' }, release, retire: vi.fn() }));
   expect(protocols).toBe('hermes-gateway-v1,hermes-gateway-ticket.T1');
 
   const events: unknown[] = [];
@@ -41,6 +42,43 @@ it('opens with a ticket, matches replies, passes events on, and fails open calls
   await expect(client.call('drop', {})).rejects.toBeInstanceOf(HermesGatewayClosedError);
   expect(client.isAlive()).toBe(false);
   expect(release).toHaveBeenCalledOnce();
+});
+
+it('opens a new link when a restarted gateway refuses the old one, and closes the old one after its last user', async () => {
+  const server = new WebSocketServer({ handleProtocols: () => 'hermes-gateway-v1', host: '127.0.0.1', port: 0 });
+  onTestFinished(() => { server.close(); });
+  await new Promise(resolve => server.once('listening', resolve));
+  const origin = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const refusal = new Error('gateway refused the ticket: invalid_control_response');
+  const buildLink = (ticket: () => Promise<string>) => ({ close: vi.fn(async () => undefined), isAlive: () => true, onClose: () => () => undefined, origin, ticket });
+  let hasRestarted = false;
+  const old = buildLink(async () => { if (hasRestarted) throw refusal; return 'T1'; });
+  const fresh = buildLink(async () => 'T2');
+  const links = [old, fresh];
+  const openLink = vi.fn(async () => links.shift() as unknown as HermesGatewayLink);
+  const open = () => HermesGatewayClient.open(REMOTE, remote => leaseHermesGatewayLink(remote, openLink));
+
+  const first = await open();
+  hasRestarted = true;
+  const [second, third] = await Promise.all([open(), open()]);
+  expect([second.isAlive(), third.isAlive()]).toEqual([true, true]);
+  expect(openLink).toHaveBeenCalledTimes(2);
+  expect(first.isAlive()).toBe(true);
+  expect(old.close).not.toHaveBeenCalled();
+  first.close();
+  await vi.waitFor(() => expect(old.close).toHaveBeenCalledOnce());
+  second.close();
+  third.close();
+  expect(fresh.close).not.toHaveBeenCalled();
+});
+
+it('reports the refusal when a new link is refused too', async () => {
+  const refusal = new Error('gateway refused the ticket: TimeoutError');
+  const [release, retire] = [vi.fn(), vi.fn()];
+  const lease = vi.fn(async () => ({ link: { origin: '127.0.0.1:1', ticket: () => Promise.reject(refusal) }, release, retire }));
+  await expect(HermesGatewayClient.open(REMOTE, lease)).rejects.toBe(refusal);
+  expect(lease).toHaveBeenCalledTimes(2);
+  expect(retire).toHaveBeenCalledTimes(2);
 });
 
 it('watches every bot of a box over one socket and tells only the one that changed', async () => {
