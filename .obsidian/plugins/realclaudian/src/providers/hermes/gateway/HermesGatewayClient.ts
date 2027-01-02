@@ -33,6 +33,11 @@ interface PendingCall {
   readonly timer: number;
 }
 
+type HeldLink = Pick<HermesGatewayLease, 'release' | 'retire'> & {
+  readonly link: Pick<HermesGatewayLease['link'], 'origin' | 'ticket'>;
+};
+type OpenLease = (remote: HermesRemote) => Promise<HeldLink>;
+
 /** One WebSocket to a box's gateway: JSON-RPC calls out, session events in. It never reconnects or resends. */
 export class HermesGatewayClient {
   private closed = false;
@@ -49,13 +54,10 @@ export class HermesGatewayClient {
 
   static async open(
     remote: HermesRemote,
-    lease: (remote: HermesRemote) => Promise<Pick<HermesGatewayLease, 'release'> & {
-      readonly link: Pick<HermesGatewayLease['link'], 'origin' | 'ticket'>;
-    }> = leaseHermesGatewayLink,
+    lease: OpenLease = leaseHermesGatewayLink,
   ): Promise<HermesGatewayClient> {
-    const held = await lease(remote);
+    const { held, ticket } = await leaseWithTicket(remote, lease);
     try {
-      const ticket = await held.link.ticket();
       // Node's client sends no Origin: the gateway takes a socket with one for a web page and refuses this handshake.
       const socket = new WebSocket(`ws://${held.link.origin}/api/ws`, [PROTOCOL, `hermes-gateway-ticket.${ticket}`], {
         handshakeTimeout: DIAL_TIMEOUT_MS,
@@ -151,6 +153,18 @@ export class HermesGatewayClient {
     this.closeListeners.clear();
     this.eventListeners.clear();
   }
+}
+
+/** A link is refused every ticket once the gateway it was opened to restarts (an update), so a refusal tries a new link once. */
+async function leaseWithTicket(remote: HermesRemote, lease: OpenLease, isRetry = false): Promise<{ held: HeldLink; ticket: string }> {
+  const held = await lease(remote);
+  try {
+    return { held, ticket: await held.link.ticket() };
+  } catch (error) {
+    held.retire();
+    if (isRetry) throw error;
+  }
+  return leaseWithTicket(remote, lease, true);
 }
 
 function toRefusal(method: string, error: Record<string, unknown>): JSONRPCErrorResponse {
